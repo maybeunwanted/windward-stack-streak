@@ -31,7 +31,8 @@ use the editor.
 
 ## Project rules
 
-- All game rules live in `src/game/rules.ts`, which stays pure (no DOM, canvas, clock or `Math.random`), so they can be tested without a browser. Drawing stays in `src/game/draw.ts` and never changes game state.
-- Randomness that affects play is derived from the UTC date key in `rules.ts`, so every player gets the same daily course.
+- `src/components/stack-streak.tsx` is the user's `stack-streak.html` as one component. Keep its loop, physics, drawing and `T` values as they are, because the game is already tuned; build features around it through its props and children.
+- Any change to that game code must be listed in the README under "Changes to the game code", because the user asked for a complete list.
+- Gold draws come from `mulberry32` seeded with the UTC date, one number per landed block, so placements never depend on a player's streak. Particles may use `Math.random`.
 - Browsers read and write `public.scores` directly under row-level security; the insert never asks for the row back, because rows outside the top 20 are not readable.
-- Colours and the typeface are defined once in `src/styles.css`; the canvas reads them from there so the game and the page match.
+- Interface colours and the typeface are tokens in `src/styles.css`; the game canvas keeps its own constants from the file, so change a palette colour in both.

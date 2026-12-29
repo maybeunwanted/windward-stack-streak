@@ -10,6 +10,8 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* Screens with room to show the game as a framed stage. */
+@custom-variant stage (@media (min-width: 640px) and (min-height: 700px));
 
 /*
  * Design system definition.
@@ -24,8 +26,7 @@
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
  * The :root block defines the actual color values using oklch. The app has one theme.
- * The canvas reads the same variables (src/game/draw.ts), so change colours here only.
- * All colors MUST use oklch format.
+ * The palette is hex because it was specified that way; other colors derive from it.
  *
  * To add a new semantic color:
  * 1. Add the variable to :root
@@ -41,8 +42,16 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --font-sans: var(--font-family);
-  --color-wall-deep: var(--wall-deep);
-  --color-gold-light: var(--gold-light);
+  --color-page: var(--page);
+  --color-night: var(--night);
+  --color-ink: var(--ink);
+  --color-gilt: var(--gilt);
+  --color-ochre: var(--ochre);
+  --color-celadon: var(--celadon);
+  --color-clay: var(--clay);
+  --color-periwinkle: var(--periwinkle);
+  --color-lilac: var(--lilac);
+  --color-moss: var(--moss);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -66,41 +75,48 @@
 }
 
 :root {
-  color-scheme: dark;
-  --font-family: "Hepta Slab", Georgia, serif;
+  color-scheme: light dark;
+  --font-family: "Unbounded", system-ui, sans-serif;
   --radius: 0.75rem;
 
-  /* Terracotta wall, bone glaze lettering. */
-  --background: oklch(0.45 0.105 37);
-  --foreground: oklch(0.955 0.02 80);
-  --wall-deep: oklch(0.35 0.08 35);
-  --card: var(--wall-deep);
-  --card-foreground: var(--foreground);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.955 0.02 80);
-  --primary-foreground: oklch(0.35 0.08 35);
-  --secondary: var(--wall-deep);
-  --secondary-foreground: var(--foreground);
-  --muted: var(--wall-deep);
-  --muted-foreground: oklch(0.86 0.035 65);
-  --accent: oklch(0.52 0.105 38);
-  --accent-foreground: var(--foreground);
-  --destructive: oklch(0.6 0.19 25);
-  --destructive-foreground: var(--foreground);
-  --border: oklch(0.955 0.02 80 / 22%);
-  --input: oklch(0.955 0.02 80 / 45%);
-  --ring: oklch(0.87 0.125 88);
+  /* The ceramic palette, exactly as given. The game canvas uses the same values. */
+  --ochre: #e4a15b;
+  --celadon: #8fb9a8;
+  --clay: #c96f5b;
+  --periwinkle: #7c8fc2;
+  --lilac: #c7a6db;
+  --moss: #a7c77a;
+  --gilt: #f2d27a;
+  --ink: #f7f1e8;
+  --night: #14122a;
+  /* Around the game on wide screens. */
+  --page: #f4eee6;
 
-  /* Fired clay, kintsugi gold and the four glazes the slabs are dipped in. */
-  --clay: oklch(0.6 0.12 45);
-  --clay-deep: oklch(0.27 0.055 35);
-  --gold: oklch(0.7 0.13 75);
-  --gold-light: oklch(0.87 0.125 88);
-  --glaze-1: oklch(0.94 0.022 80);
-  --glaze-2: oklch(0.81 0.07 45);
-  --glaze-3: oklch(0.77 0.045 135);
-  --glaze-4: oklch(0.7 0.105 22);
+  --background: var(--night);
+  --foreground: var(--ink);
+  --card: color-mix(in oklab, var(--night) 91%, var(--ink));
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--night);
+  --secondary: var(--gilt);
+  --secondary-foreground: var(--night);
+  --muted: var(--card);
+  --muted-foreground: color-mix(in oklab, var(--ink) 72%, var(--night));
+  --accent: color-mix(in oklab, var(--night) 82%, var(--ink));
+  --accent-foreground: var(--ink);
+  --destructive: var(--clay);
+  --destructive-foreground: var(--night);
+  --border: color-mix(in oklab, var(--ink) 14%, transparent);
+  --input: color-mix(in oklab, var(--ink) 40%, transparent);
+  --ring: var(--gilt);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #14122a;
+  }
 }
 
 @layer base {
@@ -115,20 +131,27 @@
   }
 
   body {
-    background-color: var(--color-background);
+    background-color: var(--color-page);
     color: var(--color-foreground);
   }
 }
 
-@utility animate-result {
-  animation: result-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+/* Light on the top edge and shade at the foot, like the blocks in the game. */
+@utility glazed {
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.28),
+    inset 0 -4px 0 rgb(20 18 42 / 0.22);
+}
+
+@utility animate-sheet {
+  animation: sheet-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
 }
 
-@keyframes result-in {
+@keyframes sheet-in {
   from {
     transform: translateY(100%);
   }
