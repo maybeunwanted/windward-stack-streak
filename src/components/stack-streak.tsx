@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { GameOverPanel, type FinishedRun } from "@/components/game-over-panel";
+import skyArt from "@/assets/space/sky.webp.asset.json";
 import { daySeed, formatDay, mulberry32 } from "@/lib/daily";
+import { createSpaceScene } from "@/lib/space-scene";
 
 export interface GameOver {
   score: number;
@@ -53,9 +55,9 @@ const T = {
   flash: 0.5,
   popLife: 1.1,
 };
-const GLAZE = ["#E4A15B", "#8FB9A8", "#C96F5B", "#7C8FC2", "#C7A6DB", "#A7C77A"];
-const GILT = "#F2D27A";
-const INK = "#F7F1E8";
+const GILT = "#FFC94A";
+const INK = "#F4F7F5";
+const SOLAR = "#A9E9FF";
 const KEY = "stackStreakBest";
 
 interface Block {
@@ -63,6 +65,8 @@ interface Block {
   w: number;
   gold: boolean;
   glow: number;
+  /** Where its hull pattern starts. Only the drawing uses it. */
+  origin: number;
 }
 interface Mover {
   x: number;
@@ -89,6 +93,8 @@ interface Part {
   c: string;
   w: number;
   h: number;
+  /** Set on a cut-off piece: which block it came from. Only the drawing uses it. */
+  hull?: number;
 }
 interface Pop {
   txt: string;
@@ -106,9 +112,10 @@ interface Hooks {
 }
 
 /** Runs the game on a canvas. Returns the tap action and a way to stop. */
-function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
+function startGame(cv: HTMLCanvasElement, sky: HTMLImageElement, hooks: Hooks) {
   const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const ctx = cv.getContext("2d")!;
+  const scene = createSpaceScene(ctx, sky, T.BH, RM);
   let S = 0,
     H = 0,
     dpr = 1,
@@ -149,7 +156,6 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
       T.tolPx0 * Math.pow(T.tolDecay, count) * (count < T.graceN ? T.graceMul : 1),
     ) / (S || 390);
   const speed = () => Math.min(T.sMax, T.s0 + count * T.sUp);
-  const glaze = (i: number) => GLAZE[i % GLAZE.length]!;
 
   function resize() {
     const r = cv.getBoundingClientRect();
@@ -160,10 +166,11 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
     cv.width = Math.round(S * dpr);
     cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scene.resize(S, H);
   }
   function reset() {
     goldRandom = mulberry32(daySeed(hooks.today()));
-    blocks = [{ x: T.baseX, w: T.baseW, gold: false, glow: 0 }];
+    blocks = [{ x: T.baseX, w: T.baseW, gold: false, glow: 0, origin: T.baseX }];
     mover = null;
     falling = null;
     parts = [];
@@ -263,7 +270,7 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
       });
     }
   }
-  function debris(x: number, y: number, w: number, c: string) {
+  function debris(x: number, y: number, w: number, hull: number) {
     parts.push({
       x,
       y,
@@ -272,9 +279,10 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
       g: 1500,
       life: 1.2,
       max: 1.2,
-      c,
+      c: INK,
       w,
       h: T.BH,
+      hull,
     });
   }
   function say(txt: string, x: number, y: number, c: string, size: number) {
@@ -318,12 +326,13 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
     const off = f.x + f.w / 2 - (p.x + p.w / 2),
       perfect = Math.abs(off) <= tol();
     const top = topY() - T.BH,
-      col = glaze(blocks.length),
-      nb: Block = { x: L, w: ov, gold: f.gold, glow: 0 };
+      col = blocks.length,
+      nb: Block = { x: L, w: ov, gold: f.gold, glow: 0, origin: f.x };
     if (perfect) {
       nb.x = p.x;
       nb.w = p.w;
       nb.glow = 1;
+      nb.origin = p.x;
     } else if (f.x < p.x) debris(f.x * S, top, (p.x - f.x) * S, col);
     else debris((p.x + p.w) * S, top, (f.x + f.w - p.x - p.w) * S, col);
     combo = perfect ? combo + 1 : 0;
@@ -332,6 +341,7 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
     score += pts;
     const cx = (nb.x + nb.w / 2) * S;
     if (perfect) {
+      scene.ring(cx, top + T.BH, nb.w * S, gp);
       burst(cx, top + T.BH / 2, RM ? 5 : 16, INK, 260);
       flash = RM ? 0 : T.flash;
       tone(392 * Math.pow(2, Math.min(combo, 12) / 12), 0.22, "triangle", 0.14);
@@ -368,7 +378,7 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
       windDir = -windDir || 1;
       wind = windDir * T.windPow;
       windT = T.windDur;
-      say("Wind", S / 2, H * 0.34, "#CFE6F0", 16);
+      say("Solar wind", S / 2, H * 0.34, SOLAR, 16);
     }
     spawn();
   }
@@ -421,132 +431,122 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
         g: 0,
         life: 0.9,
         max: 0.9,
-        c: "rgba(247,241,232,0.28)",
-        w: 26,
+        c: SOLAR,
+        w: 46,
         h: 1.5,
       });
+    scene.update(
+      dt,
+      camCur,
+      mover && {
+        id: mover,
+        x: mover.x * S,
+        y: moverY(),
+        w: mover.w * S,
+        dir: mover.dir,
+        speed: speed() * S,
+      },
+    );
   }
 
-  function drawBlock(x: number, y: number, w: number, gold: boolean, idx: number, glow: number) {
-    ctx.fillStyle = gold ? GILT : glaze(idx);
-    ctx.fillRect(x, y, w, T.BH);
-    ctx.fillStyle = "rgba(255,255,255,0.28)";
-    ctx.fillRect(x, y, w, 2);
-    ctx.fillStyle = "rgba(20,18,42,0.22)";
-    ctx.fillRect(x, y + T.BH - 4, w, 4);
-    if (gold && !RM) {
+  function drawPart(p: Part) {
+    const alpha = Math.max(0, p.life / p.max);
+    if (p.hull !== undefined) {
+      // A cut-off piece tumbles away from the tower.
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, w, T.BH);
-      ctx.clip();
-      ctx.fillStyle = "rgba(255,255,255,0.45)";
-      ctx.fillRect(x - 30 + ((t * 140) % (w + 60)), y, 12, T.BH);
+      ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+      if (!RM) ctx.rotate((p.max - p.life) * (p.vx < 0 ? -2.2 : 2.2));
+      ctx.globalAlpha = Math.min(1, alpha * 2);
+      scene.drawBlock(-p.w / 2, -p.h / 2, p.w, -p.w / 2, false, p.hull, 0);
       ctx.restore();
+    } else if (p.g === 0) {
+      ctx.globalAlpha = alpha * 0.5;
+      ctx.fillStyle = p.c;
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.globalAlpha = 1;
+    } else scene.drawSpark(p.x, p.y, p.c, alpha);
+  }
+
+  function drawScore() {
+    scene.drawScoreShade();
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = "800 48px Unbounded,system-ui,sans-serif";
+    ctx.fillText(String(score), 22, 64);
+    ctx.font = "500 13px Unbounded,system-ui,sans-serif";
+    ctx.globalAlpha = 0.75;
+    ctx.fillText(`Best ${best}`, 25, 88);
+    ctx.globalAlpha = 1;
+    if (combo > 1) {
+      ctx.fillStyle = GILT;
+      ctx.fillText(`Streak ×${combo}`, 25, 114);
+      // One light per step, up to the streak that pays the most.
+      for (let i = 0; i < T.comboCap; i++) {
+        ctx.globalAlpha = i < combo ? 1 : 0.25;
+        ctx.fillRect(25 + i * 13, 122, 10, 4);
+      }
+      ctx.globalAlpha = 1;
     }
-    if (glow > 0) {
-      ctx.strokeStyle = `rgba(255,246,224,${glow * 0.8})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - 1, y - 1, w + 2, T.BH + 2);
+    if (goldNext) {
+      ctx.fillStyle = GILT;
+      ctx.fillText("Gold next", 25, 148);
+    }
+    if (wind && windT > 0) {
+      ctx.fillStyle = SOLAR;
+      ctx.textAlign = "right";
+      ["Solar wind", windDir > 0 ? "Blowing right" : "Blowing left"].forEach((line, i) => {
+        ctx.strokeText(line, S - 24, 44 + i * 20);
+        ctx.fillText(line, S - 24, 44 + i * 20);
+      });
     }
   }
 
   function draw() {
+    ctx.clearRect(0, 0, S, H);
     ctx.save();
     if (shake > 0.2) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-    const hue = (206 + count * 1.6) % 360;
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, `hsl(${hue},32%,13%)`);
-    sky.addColorStop(1, `hsl(${(hue + 34) % 360},42%,33%)`);
-    ctx.fillStyle = sky;
-    ctx.fillRect(-20, -20, S + 40, H + 40);
-    for (let L = 0; L < 2; L++) {
-      const base = H * (0.74 + L * 0.08) + camCur * (0.2 + L * 0.15);
-      ctx.beginPath();
-      ctx.moveTo(0, H);
-      for (let x = 0; x <= S + 12; x += 12)
-        ctx.lineTo(x, base - 18 * Math.sin(x * 0.013 + L * 2.1) - 10 * Math.sin(x * 0.031 + L));
-      ctx.lineTo(S, H);
-      ctx.closePath();
-      ctx.fillStyle = `hsla(${(hue + 180) % 360},30%,${9 + L * 6}%,${0.55 + L * 0.3})`;
-      ctx.fill();
+    scene.drawSky();
+    // On the start screen, blocks wait for the pad and the ship instead of floating.
+    if (state === "ready" && !scene.settled()) {
+      ctx.restore();
+      return;
     }
+    scene.drawPad(groundY() + camCur);
+    const top = blocks[blocks.length - 1]!;
+    scene.drawStreakLight(top.x * S, topY(), top.w * S, Math.min(combo, T.comboCap) / T.comboCap);
     blocks.forEach((b, i) => {
       const y = groundY() - (i + 1) * T.BH + camCur;
-      if (y < H && y > -T.BH) drawBlock(b.x * S, y, b.w * S, b.gold, i, b.glow);
+      if (y < H && y > -T.BH) scene.drawBlock(b.x * S, y, b.w * S, b.origin * S, b.gold, i, b.glow);
     });
-    if (mover) drawBlock(mover.x * S, moverY(), mover.w * S, mover.gold, blocks.length, 0);
-    if (falling) drawBlock(falling.x * S, falling.y, falling.w * S, falling.gold, blocks.length, 0);
-    for (const p of parts) {
-      ctx.globalAlpha = Math.max(0, p.life / p.max);
-      ctx.fillStyle = p.c;
-      ctx.fillRect(p.x, p.y, p.w, p.h);
+    scene.drawRings();
+    if (mover) {
+      const x = mover.x * S;
+      scene.drawBlock(x, moverY(), mover.w * S, x, mover.gold, blocks.length, 0);
     }
-    ctx.globalAlpha = 1;
+    if (falling) {
+      const x = falling.x * S;
+      scene.drawBlock(x, falling.y, falling.w * S, x, falling.gold, blocks.length, 0);
+    }
+    scene.drawHaulers();
+    parts.forEach(drawPart);
     if (flash > 0) {
-      ctx.fillStyle = `rgba(255,246,224,${flash * 0.14})`;
+      ctx.fillStyle = `rgb(95 242 226 / ${flash * 0.16})`;
       ctx.fillRect(0, 0, S, H);
     }
     ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgb(4 11 20 / 0.7)";
     for (const p of pops) {
       ctx.globalAlpha = Math.min(1, p.life * 2);
       ctx.fillStyle = p.c;
-      ctx.font = `600 ${p.size}px Unbounded,system-ui,sans-serif`;
+      ctx.font = `700 ${p.size}px Unbounded,system-ui,sans-serif`;
+      ctx.strokeText(p.txt, p.x, p.y);
       ctx.fillText(p.txt, p.x, p.y);
     }
     ctx.globalAlpha = 1;
-    ctx.textAlign = "left";
-    ctx.fillStyle = INK;
-    ctx.font = "700 44px Unbounded,system-ui,sans-serif";
-    ctx.fillText(String(score), 24, 64);
-    ctx.font = "500 13px Unbounded,system-ui,sans-serif";
-    ctx.globalAlpha = 0.7;
-    ctx.fillText(`Best ${best}`, 26, 88);
-    ctx.globalAlpha = 1;
-    if (combo > 1) {
-      ctx.fillStyle = GILT;
-      ctx.fillText(`Streak ×${combo}`, 26, 108);
-    }
-    if (goldNext && state === "play") {
-      ctx.fillStyle = GILT;
-      ctx.fillText("Gold next", 26, 126);
-    }
-    if (wind && windT > 0) {
-      ctx.fillStyle = "#CFE6F0";
-      ctx.fillText(windDir > 0 ? "Wind blowing right" : "Wind blowing left", 26, 144);
-    }
-    ctx.textAlign = "center";
-    if (state === "ready") {
-      ctx.fillStyle = INK;
-      ctx.font = "800 40px Unbounded,system-ui,sans-serif";
-      ctx.fillText("Stack Streak", S / 2, H * 0.3);
-      ctx.font = "500 15px Unbounded,system-ui,sans-serif";
-      ctx.globalAlpha = 0.75;
-      ctx.fillText("Tap to start", S / 2, H * 0.3 + 34);
-      ctx.globalAlpha = 1;
-    }
-    if (state === "over") {
-      ctx.fillStyle = "rgba(20,18,42,0.8)";
-      ctx.fillRect(0, 0, S, H);
-      ctx.fillStyle = INK;
-      ctx.font = "800 34px Unbounded,system-ui,sans-serif";
-      ctx.fillText("Game over", S / 2, H * 0.36);
-      ctx.font = "600 20px Unbounded,system-ui,sans-serif";
-      ctx.fillText(`Score ${score}`, S / 2, H * 0.36 + 46);
-      const diff = best - score;
-      ctx.fillStyle = newBest ? GILT : INK;
-      ctx.font = "500 15px Unbounded,system-ui,sans-serif";
-      ctx.fillText(
-        newBest ? "New best" : diff > 0 ? `${diff} short of your best` : "Matched your best",
-        S / 2,
-        H * 0.36 + 78,
-      );
-      if (performance.now() - overAt > T.lockMs) {
-        ctx.fillStyle = INK;
-        ctx.globalAlpha = 0.75;
-        ctx.fillText("Tap to play again", S / 2, H * 0.36 + 122);
-        ctx.globalAlpha = 1;
-      }
-    }
+    // The page shows the title before a run and the result after it.
+    if (state === "play") drawScore();
     ctx.restore();
   }
 
@@ -607,6 +607,7 @@ function startGame(cv: HTMLCanvasElement, hooks: Hooks) {
 
 export function StackStreak({ today, onGameOver, onStart, children }: StackStreakProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const skyRef = useRef<HTMLImageElement>(null);
   const game = useRef<ReturnType<typeof startGame> | null>(null);
   const [ready, setReady] = useState(true);
   const [over, setOver] = useState<FinishedRun | null>(null);
@@ -618,8 +619,8 @@ export function StackStreak({ today, onGameOver, onStart, children }: StackStrea
   });
 
   useEffect(() => {
-    if (!canvasRef.current) return;
-    const running = startGame(canvasRef.current, {
+    if (!canvasRef.current || !skyRef.current) return;
+    const running = startGame(canvasRef.current, skyRef.current, {
       today: () => props.current.today(),
       onStart: () => {
         setReady(false);
@@ -636,18 +637,44 @@ export function StackStreak({ today, onGameOver, onStart, children }: StackStrea
   }, []);
 
   return (
-    <div className="relative size-full overflow-hidden bg-night stage:h-[min(100%,56rem)] stage:rounded-4xl stage:shadow-2xl">
+    <div className="relative size-full overflow-hidden bg-night stage:h-[min(100%,56rem)] stage:rounded-4xl stage:shadow-2xl stage:ring-1 stage:ring-ink/15">
+      {/* The game moves this sky down as the tower climbs. */}
+      <img
+        ref={skyRef}
+        src={skyArt.url}
+        alt=""
+        width={1152}
+        height={2496}
+        fetchPriority="high"
+        className="pointer-events-none absolute right-0 bottom-0 h-[135%] w-auto max-w-none min-w-full object-cover will-change-transform object-bottom"
+      />
       <canvas
         ref={canvasRef}
         role="img"
         aria-label="Stack Streak. Tap or press space to drop the block."
-        className="block size-full touch-none select-none [-webkit-tap-highlight-color:transparent]"
+        className="relative block size-full touch-none select-none [-webkit-tap-highlight-color:transparent]"
       />
       {ready ? (
-        <p className="pointer-events-none absolute inset-x-0 top-[calc(30%+4.25rem)] flex flex-col items-center gap-1 px-4 text-center">
-          <span className="text-[0.8125rem] font-medium text-gilt">Today's challenge</span>
-          <span className="text-base font-bold">{formatDay(today())}</span>
-        </p>
+        <div className="pointer-events-none absolute inset-0 [container-type:size]">
+          <div className="absolute inset-x-0 top-[13%] px-4 text-center">
+            <p className="text-[0.8125rem] font-medium">
+              <span className="text-gilt">Today's challenge</span>
+              <span aria-hidden="true"> · </span>
+              <span>{formatDay(today())}</span>
+            </p>
+            <p
+              aria-hidden="true"
+              className="title-light mt-4 text-[min(17cqw,12cqh)] leading-[0.98] font-extrabold tracking-tight"
+            >
+              Stack
+              <br />
+              Streak
+            </p>
+            <p className="title-light mt-5 text-base font-bold motion-safe:animate-pulse">
+              Tap to start
+            </p>
+          </div>
+        </div>
       ) : null}
       {over ? (
         <GameOverPanel run={over} lockMs={T.lockMs} onPlayAgain={() => game.current?.act()}>

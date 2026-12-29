@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import haulerArt from "@/assets/space/hauler.webp.asset.json";
+import padArt from "@/assets/space/pad.webp.asset.json";
 import { DailyChallenge } from "@/components/daily-challenge";
 import { getServerTime } from "@/lib/time.functions";
 
@@ -20,7 +22,12 @@ export const Route = createFileRoute("/")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "/" }],
+    links: [
+      { rel: "canonical", href: "/" },
+      // The game draws these on its first frame, so fetch them with the page.
+      { rel: "preload", as: "image", href: padArt.url },
+      { rel: "preload", as: "image", href: haulerArt.url },
+    ],
   }),
   component: Index,
 });

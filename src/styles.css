@@ -26,7 +26,7 @@
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
  * The :root block defines the actual color values using oklch. The app has one theme.
- * The palette is hex because it was specified that way; other colors derive from it.
+ * The palette is hex so it can be compared with the game canvas; other colors derive from it.
  *
  * To add a new semantic color:
  * 1. Add the variable to :root
@@ -42,16 +42,17 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --font-sans: var(--font-family);
-  --color-page: var(--page);
   --color-night: var(--night);
   --color-ink: var(--ink);
   --color-gilt: var(--gilt);
-  --color-ochre: var(--ochre);
-  --color-celadon: var(--celadon);
-  --color-clay: var(--clay);
-  --color-periwinkle: var(--periwinkle);
-  --color-lilac: var(--lilac);
-  --color-moss: var(--moss);
+  --color-signal: var(--signal);
+  --color-thrust: var(--thrust);
+  --color-hull-1: var(--hull-1);
+  --color-hull-2: var(--hull-2);
+  --color-hull-3: var(--hull-3);
+  --color-hull-4: var(--hull-4);
+  --color-hull-5: var(--hull-5);
+  --color-hull-6: var(--hull-6);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -75,48 +76,43 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --font-family: "Unbounded", system-ui, sans-serif;
   --radius: 0.75rem;
 
-  /* The ceramic palette, exactly as given. The game canvas uses the same values. */
-  --ochre: #e4a15b;
-  --celadon: #8fb9a8;
-  --clay: #c96f5b;
-  --periwinkle: #7c8fc2;
-  --lilac: #c7a6db;
-  --moss: #a7c77a;
-  --gilt: #f2d27a;
-  --ink: #f7f1e8;
-  --night: #14122a;
-  /* Around the game on wide screens. */
-  --page: #f4eee6;
+  /* Deep space, engine orange and beam teal, taken from the sky and the ships. */
+  --night: #040b14;
+  --ink: #f4f7f5;
+  --gilt: #ffc94a;
+  --signal: #5ff2e2;
+  --thrust: #ff7a42;
+  /* Block colours, the same as HULLS in src/lib/space-scene.ts. */
+  --hull-1: #35c4b5;
+  --hull-2: #eef1ee;
+  --hull-3: #ff7a42;
+  --hull-4: #4b8dea;
+  --hull-5: #b58bf5;
+  --hull-6: #f2668c;
 
   --background: var(--night);
   --foreground: var(--ink);
-  --card: color-mix(in oklab, var(--night) 91%, var(--ink));
+  --card: #0a1826;
   --card-foreground: var(--ink);
   --popover: var(--card);
   --popover-foreground: var(--ink);
-  --primary: var(--ink);
+  --primary: var(--thrust);
   --primary-foreground: var(--night);
-  --secondary: var(--gilt);
+  --secondary: var(--ink);
   --secondary-foreground: var(--night);
   --muted: var(--card);
-  --muted-foreground: color-mix(in oklab, var(--ink) 72%, var(--night));
-  --accent: color-mix(in oklab, var(--night) 82%, var(--ink));
+  --muted-foreground: #9fb6c4;
+  --accent: #152a3c;
   --accent-foreground: var(--ink);
-  --destructive: var(--clay);
+  --destructive: var(--hull-6);
   --destructive-foreground: var(--night);
   --border: color-mix(in oklab, var(--ink) 14%, transparent);
   --input: color-mix(in oklab, var(--ink) 40%, transparent);
-  --ring: var(--gilt);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #14122a;
-  }
+  --ring: var(--signal);
 }
 
 @layer base {
@@ -131,16 +127,46 @@
   }
 
   body {
-    background-color: var(--color-page);
+    background-color: var(--color-night);
     color: var(--color-foreground);
   }
 }
 
 /* Light on the top edge and shade at the foot, like the blocks in the game. */
-@utility glazed {
+@utility hull {
   box-shadow:
-    inset 0 2px 0 rgb(255 255 255 / 0.28),
-    inset 0 -4px 0 rgb(20 18 42 / 0.22);
+    inset 0 1.5px 0 rgb(255 255 255 / 0.55),
+    inset 0 -3px 0 rgb(4 11 20 / 0.35);
+}
+
+@utility title-light {
+  text-shadow: 0 2px 28px rgb(4 11 20 / 0.7);
+}
+
+/* The lit edge of the launch pad, used on the panel that slides over it. */
+@utility deck-light {
+  border-top: 2px solid var(--signal);
+  box-shadow: 0 -10px 36px -6px rgb(95 242 226 / 0.45);
+}
+
+/* The cone of light from a hovering ship. */
+@utility tractor-beam {
+  background: linear-gradient(rgb(95 242 226 / 0.75), rgb(95 242 226 / 0.08));
+  clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%);
+}
+
+@utility animate-hover {
+  animation: hover-ship 3.2s ease-in-out infinite alternate;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes hover-ship {
+  to {
+    transform: translateY(-5px);
+  }
 }
 
 @utility animate-sheet {

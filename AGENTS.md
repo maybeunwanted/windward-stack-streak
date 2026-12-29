@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,12 +28,14 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 ## Project rules
 
-- `src/components/stack-streak.tsx` is the user's `stack-streak.html` as one component. Keep its loop, physics, drawing and `T` values as they are, because the game is already tuned; build features around it through its props and children.
+- `src/components/stack-streak.tsx` is the user's `stack-streak.html` as one component. Keep its loop, physics and `T` values as they are, because the game is already tuned; only its look may change; build features around it through its props and children.
 - Any change to that game code must be listed in the README under "Changes to the game code", because the user asked for a complete list.
 - Gold draws come from `mulberry32` seeded with the UTC date, one number per landed block, so placements never depend on a player's streak. Particles may use `Math.random`.
+- `src/lib/space-scene.ts` only draws. It never changes game state, so a new look can't change scores.
 - Browsers read and write `public.scores` directly under row-level security; the insert never asks for the row back, because rows outside the top 20 are not readable.
-- Interface colours and the typeface are tokens in `src/styles.css`; the game canvas keeps its own constants from the file, so change a palette colour in both.
+- Interface colours and the typeface are tokens in `src/styles.css`; the canvas keeps matching constants in `src/lib/space-scene.ts` and `stack-streak.tsx`, so change a colour in both.

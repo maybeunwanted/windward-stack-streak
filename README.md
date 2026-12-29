@@ -8,28 +8,31 @@ Scores are submitted from the player's device. The database limits what a score 
 
 ## Changes to the game code
 
-The tuning values, physics, state machine, canvas loop, drawing, sounds and reduced-motion behavior are the same as in the file. These are all the differences, in `src/components/stack-streak.tsx`:
+The tuning values, physics, state machine, canvas loop and sounds are the same as in the file. The drawing is new, in a space look. These are all the differences, in `src/components/stack-streak.tsx`:
 
 1. **Gold blocks are seeded.** The `Math.random()` that decides gold is now `mulberry32`, seeded with the UTC date as an integer (for example 20261229). It restarts with every run and gives one number per landed block, not only during a streak. That way block 12 gets the same draw for everyone. As before, gold still appears only on a streak of four or more. Particles keep `Math.random()`.
 2. **`onGameOver({ score, playDate })`** is called once when a run ends. `playDate` is that moment's UTC date.
 3. **`onStart` and `today` props** were added. `onStart` tells the app that a run has begun, and `today` gives the game the UTC date.
 4. **The share button moved** from over the canvas to the game-over panel. Its message is unchanged. It now also says "Score copied" when the browser has no share menu.
-5. **A panel covers the canvas after a run.** The canvas still draws its own game-over text underneath. "Play again" calls the file's own tap action, so the 700 ms lock still applies.
+5. **A panel covers the canvas after a run.** It replaces the game-over text the file drew on the canvas. "Play again" calls the file's own tap action, so the 700 ms lock still applies.
 6. **The keyboard check changed.** The file ignored Space and Enter on the share button. The panel now does that for all of its buttons and the name field.
 7. **React and TypeScript plumbing:** types, formatting, a canvas ref instead of an id, `land` receives the falling block as an argument, and the loop, listeners and sound stop when the component is removed.
+8. **The drawing is new.** A cargo ship carries each block in a tractor beam and flies off when it drops. Blocks are space station decks, the tower stands on a moon base, and other ships pass behind it. Perfect landings send out a ring of light. Cut-off pieces tumble. This only changes how things look: `src/lib/space-scene.ts` has no say in where blocks land or what they score.
+9. **On-screen text.** "Wind" now reads "Solar wind" and its direction sits at the top right. The streak has a row of eight lights. The title and "Tap to start" are page text, so they fit every screen. The score hides on the start screen and once the game-over panel shows it.
+10. **Reduced motion** also turns off passing ships, twinkling stars, light rings and tumbling.
 
 ### Values worth a look
 
-No values were changed. Two things you may want to adjust yourself:
+No values were changed. One you may want to adjust yourself:
 
-- `windPow: 0.01` moves a block by about 12 pixels over a whole gust on a 390-pixel screen. Players see "Wind blowing right" but will hardly feel it. Something around 0.04 would be noticeable without being unfair.
-- The 40-pixel title on the start screen is slightly wider than a 320-pixel screen, so its first and last letters are clipped there. Phones 360 pixels wide and up are fine.
+- `windPow: 0.01` moves a block by about 12 pixels over a whole gust on a 390-pixel screen. Players see "Solar wind, blowing right" but will hardly feel it. Something around 0.04 would be noticeable without being unfair.
 
 ## Code
 
 | Path                                        | What it does                                                    |
 | ------------------------------------------- | --------------------------------------------------------------- |
 | `src/components/stack-streak.tsx`           | The game, as one component.                                     |
+| `src/lib/space-scene.ts`                    | The sky, ships, launch pad and look of a block.                 |
 | `src/components/game-over-panel.tsx`        | Score, share button and play again.                             |
 | `src/components/daily-challenge.tsx`        | Connects the game to the name prompt, score sending and board.  |
 | `src/components/leaderboard.tsx`            | Today's top 20, with the finished run highlighted.              |

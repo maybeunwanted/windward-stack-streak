@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import haulerArt from "@/assets/space/hauler.webp.asset.json";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -61,10 +62,24 @@ export function GameOverPanel({
       aria-labelledby="game-over"
       onKeyDown={keepKeys}
       className={cn(
-        "animate-sheet absolute inset-0 flex flex-col rounded-t-3xl bg-card [@media(min-height:700px)]:top-28",
+        "animate-sheet absolute inset-0 flex flex-col deck-light rounded-t-3xl bg-card [@media(min-height:700px)]:top-28",
         locked && "pointer-events-none",
       )}
     >
+      {/* A cargo ship hovers over the panel wherever there is sky above it. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute right-6 bottom-full hidden w-32 [@media(min-height:700px)]:block"
+      >
+        <img
+          src={haulerArt.url}
+          alt=""
+          width={420}
+          height={201}
+          className="animate-hover relative z-10 w-full"
+        />
+        <div className="tractor-beam -mt-1.5 h-6 w-full" />
+      </div>
       <header className="border-b px-5 pt-6 pb-5">
         <h2
           id="game-over"
@@ -81,7 +96,7 @@ export function GameOverPanel({
           </p>
           <Button
             variant="secondary"
-            className="h-11 rounded-full px-5 text-[0.9375rem] font-bold hover:bg-gilt/90"
+            className="h-11 rounded-full px-5 text-[0.9375rem] font-bold hover:bg-ink/90"
             onClick={async () => setShared(await shareScore(run))}
           >
             Share score

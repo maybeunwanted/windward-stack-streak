@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
+import skyArt from "@/assets/space/sky.webp.asset.json";
 import { Leaderboard, type SendState } from "@/components/leaderboard";
 import { NamePrompt } from "@/components/name-prompt";
 import { StackStreak, type GameOver } from "@/components/stack-streak";
@@ -63,7 +64,15 @@ export function DailyChallenge({ serverTime }: { serverTime: number }) {
   return (
     <main className="fixed inset-0 flex justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] stage:items-center stage:p-6">
       <h1 className="sr-only">Stack Streak</h1>
-      <div className="flex size-full max-w-[480px] items-center">
+      {/* Wide screens: the same sky, out of focus, behind the game. */}
+      <img
+        src={skyArt.url}
+        alt=""
+        width={1152}
+        height={2496}
+        className="absolute inset-0 hidden size-full scale-110 object-cover object-[50%_72%] opacity-45 blur-2xl stage:block"
+      />
+      <div className="relative flex size-full max-w-[480px] items-center">
         <StackStreak
           today={today}
           onGameOver={handleGameOver}

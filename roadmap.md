@@ -6,3 +6,11 @@
 - [x] Send each run, ask once for an optional name, highlight the run in today's top 20
 - [x] Home screen install with a matching icon
 - [x] README with game-code changes, faked-score note and deploy steps
+
+## Space look (29 Dec)
+
+- [x] Space backdrop, spaceship artwork and new block drawing
+- [x] Start screen, game-over panel and board in the same look
+- [x] Matching phone icon
+- [x] Check the rules still play identically
+- [x] README and project rules updated

@@ -6,8 +6,8 @@ import { formatDay } from "@/lib/daily";
 import { BOARD_SIZE, topScoresQuery } from "@/lib/scores";
 import { cn } from "@/lib/utils";
 
-/** The game's glazes, in the order its blocks use them. */
-const GLAZES = ["bg-ochre", "bg-celadon", "bg-clay", "bg-periwinkle", "bg-lilac", "bg-moss"];
+/** The game's block colours, in the order it uses them. */
+const HULLS = ["bg-hull-1", "bg-hull-2", "bg-hull-3", "bg-hull-4", "bg-hull-5", "bg-hull-6"];
 
 export type SendState = "asking" | "sending" | "sent" | "failed" | "closed";
 
@@ -71,8 +71,8 @@ export function Leaderboard({
       {loading ? (
         <div role="status" className="mt-4 space-y-2">
           <span className="sr-only">Loading scores</span>
-          {GLAZES.slice(0, 4).map((glaze) => (
-            <div key={glaze} className="h-11 rounded-lg bg-accent motion-safe:animate-pulse" />
+          {HULLS.slice(0, 4).map((hull) => (
+            <div key={hull} className="h-11 rounded-lg bg-accent motion-safe:animate-pulse" />
           ))}
         </div>
       ) : board.isError && rows.length === 0 ? (
@@ -104,13 +104,13 @@ export function Leaderboard({
                 aria-current={mine ? "true" : undefined}
                 className={cn(
                   "grid h-12 grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg pr-3 pl-1.5",
-                  mine && "glazed bg-gilt text-night",
+                  mine && "hull bg-gilt text-night",
                 )}
               >
                 <span
                   className={cn(
                     "flex h-8 items-center justify-center rounded-sm text-[0.8125rem] font-bold tabular-nums",
-                    mine ? "text-night" : ["glazed text-night", GLAZES[i % GLAZES.length]],
+                    mine ? "text-night" : ["hull text-night", HULLS[i % HULLS.length]],
                   )}
                 >
                   {i + 1}
