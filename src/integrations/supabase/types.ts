@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      orbit_scores: {
+        Row: {
+          created_at: string
+          id: string
+          play_date: string
+          player_name: string | null
+          score: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          play_date?: string
+          player_name?: string | null
+          score: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          play_date?: string
+          player_name?: string | null
+          score?: number
+        }
+        Relationships: []
+      }
       scores: {
         Row: {
           created_at: string

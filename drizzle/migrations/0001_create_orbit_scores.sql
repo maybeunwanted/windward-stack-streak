@@ -1,0 +1,12 @@
+CREATE TABLE public.orbit_scores (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), player_name text CHECK (player_name IS NULL OR (player_name = btrim(player_name) AND char_length(player_name) BETWEEN 1 AND 12)), score integer NOT NULL CHECK (score BETWEEN 0 AND 100000), play_date date NOT NULL DEFAULT ((now() AT TIME ZONE 'utc')::date), created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX orbit_scores_daily_idx ON public.orbit_scores(play_date, score DESC, created_at, id);
+GRANT SELECT ON public.orbit_scores TO anon, authenticated;
+GRANT INSERT(id, player_name, score, play_date) ON public.orbit_scores TO anon, authenticated;
+GRANT ALL ON public.orbit_scores TO service_role;
+ALTER TABLE public.orbit_scores ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION private.orbit_top_ids() RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$ SELECT id FROM public.orbit_scores WHERE play_date = ((now() AT TIME ZONE 'utc')::date) ORDER BY score DESC, created_at ASC, id ASC LIMIT 20 $$;
+REVOKE ALL ON FUNCTION private.orbit_top_ids() FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.orbit_top_ids() TO anon, authenticated;
+CREATE POLICY "Read today's orbit top 20" ON public.orbit_scores FOR SELECT TO anon, authenticated USING (id IN (SELECT private.orbit_top_ids()));
+CREATE POLICY "Add today's orbit score" ON public.orbit_scores FOR INSERT TO anon, authenticated WITH CHECK (play_date = ((now() AT TIME ZONE 'utc')::date));

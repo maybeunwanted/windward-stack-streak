@@ -1,6 +1,12 @@
-# Stack Streak
+# Orbit Oven
 
-A one-tap stacking game for the phone, with a daily challenge and a global top 20. The game is `stack-streak.html` turned into one React component. Everything else is wrapped around it.
+An original astronaut–pastry-chef platformer replaces the front page. Run across cosmic cake decks, collect star pastries, stomp drones, find espresso power-ups and reach the rocket before 180 seconds run out. Keyboard: arrows/A/D to move; Space/W/Up to jump. Touch: hold the left/right and Jump buttons. Release Jump for a shorter hop. Pause and sound controls sit above the game.
+
+Every UTC day uses a seeded course with bounded ground gaps, optional elevated rewards and three hearts. Pastries award 100 points, drones 150, espresso 200 with eight seconds of invincibility, and finishing adds 1000 plus 10 per remaining whole second. Falls and hits consume hearts; safe ground saves a respawn point. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
+
+Pure rules: `src/lib/orbit-game.ts`; drawing: `src/lib/orbit-draw.ts`; app: `src/components/orbit-oven.tsx`. Tests cover daily seeds, gap bounds, jumping, rewards, hearts and completion.
+
+The retained Stack Streak game code has not changed in this replacement. Its earlier changes are documented below. The new title and character are original proposed content.
 
 ## Scores can be faked
 
@@ -41,7 +47,11 @@ No values were changed. One you may want to adjust yourself:
 | `src/lib/scores.ts`                         | Sends a score and reads the top 20.                             |
 | `drizzle/migrations/0000_create_scores.sql` | The database migration: table, permissions, row-level security. |
 
-## Scores table
+## Orbit Oven leaderboard
+
+`orbit_scores` is created by `drizzle/migrations/0001_create_orbit_scores.sql`, already applied. Anyone can submit for today only and read today’s top 20, ordered by score, creation time and id. Players cannot update or delete scores, or forge creation times. Name is optional and asked once on the device. The original `scores` table and stacking code remain unchanged.
+
+## Original Stack Streak scores table
 
 `public.scores` has `id`, `player_name` (optional, 1 to 12 characters, trimmed), `score` (0 to 100000), `play_date` (UTC) and `created_at`.
 

@@ -61,3 +61,36 @@ export const topScoresQuery = (playDate: string) =>
     networkMode: "always",
     retry: 1,
   });
+
+/** Separate competition: old stacking scores never enter the platformer's board. */
+export async function postOrbitScore({ id, playerName, score, playDate }: NewScore): Promise<void> {
+  const { error } = await supabase.from("orbit_scores").insert({
+    id,
+    player_name: cleanName(playerName),
+    score,
+    play_date: playDate,
+  });
+  if (!error || error.code === "23505") return;
+  if (error.code === "42501") throw new DayClosedError(error.message);
+  throw new Error(error.message);
+}
+
+export const orbitScoresQuery = (playDate: string) =>
+  queryOptions({
+    queryKey: ["orbit-scores", playDate],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .from("orbit_scores")
+        .select("id, player_name, score")
+        .eq("play_date", playDate)
+        .order("score", { ascending: false })
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(BOARD_SIZE)
+        .abortSignal(signal);
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    networkMode: "always",
+    retry: 1,
+  });

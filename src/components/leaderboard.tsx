@@ -3,7 +3,7 @@ import { useCallback } from "react";
 
 import { Button } from "@/components/ui/button";
 import { formatDay } from "@/lib/daily";
-import { BOARD_SIZE, topScoresQuery } from "@/lib/scores";
+import { BOARD_SIZE, topScoresQuery, orbitScoresQuery } from "@/lib/scores";
 import { cn } from "@/lib/utils";
 
 /** The game's block colours, in the order it uses them. */
@@ -15,12 +15,16 @@ export function Leaderboard({
   run,
   sendState,
   onRetry,
+  game = "stack",
 }: {
   run: { id: string; score: number; playDate: string };
   sendState: SendState;
   onRetry: () => void;
+  game?: "stack" | "orbit";
 }) {
-  const board = useQuery(topScoresQuery(run.playDate));
+  const board = useQuery(
+    game === "orbit" ? orbitScoresQuery(run.playDate) : topScoresQuery(run.playDate),
+  );
   const rows = board.data ?? [];
   const listed = rows.some((row) => row.id === run.id);
   // Until the new score has arrived, an empty board is still loading.

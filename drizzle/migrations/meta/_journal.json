@@ -8,6 +8,13 @@
       "when": 1798574641639,
       "tag": "0000_create_scores",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798580365140,
+      "tag": "0001_create_orbit_scores",
+      "breakpoints": true
     }
   ]
 }
