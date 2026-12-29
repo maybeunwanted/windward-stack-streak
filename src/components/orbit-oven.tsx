@@ -7,12 +7,20 @@ import heart from "@/assets/orbit/heart.webp.asset.json";
 import star from "@/assets/orbit/star_pastry.webp.asset.json";
 import { loadOrbitArt } from "@/lib/orbit-art";
 import { createOrbitPainter } from "@/lib/orbit-draw";
-import { newGame, stepGame, type Game, type Input } from "@/lib/orbit-game";
+import {
+  newGame,
+  nextStage,
+  stepGame,
+  STAGES,
+  STAGE_SECONDS,
+  type Game,
+  type Input,
+} from "@/lib/orbit-game";
 import { createOrbitSound, type SoundName } from "@/lib/orbit-sound";
 import { formatDay, utcDay } from "@/lib/daily";
 import { Leaderboard } from "./leaderboard";
 import { NamePrompt } from "./name-prompt";
-import { PausePanel, ResultPanel } from "./orbit-panels";
+import { PausePanel, ResultPanel, StagePanel } from "./orbit-panels";
 import { readName, saveName } from "@/lib/player-name";
 import { cleanName, newRunId, postOrbitScore, DayClosedError } from "@/lib/scores";
 
@@ -21,6 +29,7 @@ interface Result {
   score: number;
   playDate: string;
   won: boolean;
+  stage: number;
   collected: number;
   pastries: number;
   lives: number;
@@ -32,6 +41,16 @@ function buzz(milliseconds: number) {
   navigator.vibrate?.(milliseconds);
 }
 
+const readHud = (g: Game) => ({
+  stage: g.stage,
+  score: g.score,
+  lives: g.lives,
+  time: Math.ceil(g.time),
+  progress: Math.min(100, Math.round((g.distance / g.end) * 100)),
+  event: g.eventTime > 0 ? g.event : "",
+  power: Math.ceil(g.power),
+});
+
 export function OrbitOven({ serverTime }: { serverTime: number }) {
   const [offset] = useState(() => serverTime - Date.now());
   const today = useCallback(() => utcDay(Date.now() + offset), [offset]);
@@ -39,11 +58,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     game = useRef<Game | null>(null);
   const input = useRef<Input>({ left: false, right: false, jump: false });
-  const [mode, setMode] = useState<"ready" | "play" | "result">("ready");
+  const [mode, setMode] = useState<"ready" | "play" | "cleared" | "result">("ready");
   const [hud, setHud] = useState({
+    stage: 1,
     score: 0,
     lives: 3,
-    time: 180,
+    time: STAGE_SECONDS,
     progress: 0,
     event: "",
     power: 0,
@@ -78,7 +98,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         playDate: g.day,
         won: g.status === "won",
         collected: g.collected,
-        pastries: g.treats.filter((t) => !t.power).length,
+        stage: g.stage,
+        pastries: g.pastries,
         lives: g.lives,
       };
       setResult(r);
@@ -95,6 +116,15 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     },
     [sound],
   );
+  const begin = (g: Game) => {
+    game.current = g;
+    input.current = { left: false, right: false, jump: false };
+    pauseRef.current = false;
+    setPaused(false);
+    setHud(readHud(g));
+    setMode("play");
+    play("start");
+  };
   const start = () => {
     if (asking && result) {
       saveName("");
@@ -106,20 +136,10 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     setShared(false);
     const d = today();
     setDay(d);
-    game.current = newGame(d);
-    input.current = { left: false, right: false, jump: false };
-    pauseRef.current = false;
-    setPaused(false);
-    setHud({
-      score: 0,
-      lives: 3,
-      time: 180,
-      progress: 0,
-      event: "Collect star pastries. Reach the rocket!",
-      power: 0,
-    });
-    setMode("play");
-    play("start");
+    begin(newGame(d));
+  };
+  const advance = () => {
+    if (game.current?.status === "cleared") begin(nextStage(game.current));
   };
   const togglePause = () => {
     pauseRef.current = !pauseRef.current;
@@ -148,7 +168,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       pan = { x: 0, y: 0 };
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let width = 0,
-      height = 0;
+      height = 0,
+      low = false;
     const resize = () => {
       const r = cv.getBoundingClientRect();
       const dpr = Math.min(devicePixelRatio, 2);
@@ -156,6 +177,9 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       height = Math.round(r.height * dpr);
       cv.width = width;
       cv.height = height;
+      low = r.height < 480 && r.width > r.height * 1.4;
+      zoom = 1;
+      pan = { x: 0, y: 0 };
     };
     const ro = new ResizeObserver(resize);
     ro.observe(cv);
@@ -215,14 +239,20 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       const g = game.current;
       if (g && g.status === "play" && !pauseRef.current) {
         acc += dt;
-        const { collected, power, lives } = g;
-        const drones = g.enemies.filter((e) => e.alive).length;
+        const { collected, power, lives, dunks } = g;
         while (acc >= 1 / 120) {
           stepGame(g, input.current, 1 / 120);
           acc -= 1 / 120;
         }
-        if (g.status !== "play") {
-          play(g.status === "won" ? "won" : "over");
+        // Read afresh: the steps above may have ended the stage.
+        const status = g.status as Game["status"];
+        if (status === "cleared") {
+          play("won");
+          input.current = { left: false, right: false, jump: false };
+          setHud(readHud(g));
+          setMode("cleared");
+        } else if (status !== "play") {
+          play(status === "won" ? "won" : "over");
           finishRef.current(g);
         } else if (g.lives < lives) {
           play("hurt");
@@ -230,7 +260,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         } else if (g.power > power) {
           play("espresso");
           buzz(25);
-        } else if (g.enemies.filter((e) => e.alive).length < drones) {
+        } else if (g.dunks > dunks) {
           play("stomp");
           buzz(25);
         } else if (g.collected > collected) {
@@ -247,19 +277,13 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           zoom,
           pan,
           still,
+          low,
           chefHidden: !g,
         });
       ui += dt;
       if (g && ui > 0.1) {
         ui = 0;
-        setHud({
-          score: g.score,
-          lives: g.lives,
-          time: Math.ceil(g.time),
-          progress: Math.min(100, Math.round((g.distance / g.end) * 100)),
-          event: g.eventTime > 0 ? g.event : "",
-          power: Math.ceil(g.power),
-        });
+        setHud(readHud(g));
       }
       raf = requestAnimationFrame(loop);
     };
@@ -315,7 +339,9 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   };
   const share = async () => {
     if (!result) return;
-    const text = `I scored ${result.score} in Orbit Oven! Can you deliver more star pastries?`;
+    const text = result.won
+      ? `I finished all ${STAGES.length} stages of Orbit Oven with ${result.score} points! Can you beat that?`
+      : `I reached stage ${result.stage} of Orbit Oven with ${result.score} points! Can you get further?`;
     try {
       if (navigator.share)
         await navigator.share({ title: "Orbit Oven", text, url: location.origin });
@@ -342,7 +368,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         : "sending";
   return (
     <main className="orbit-page">
-      <div className="orbit-shell">
+      <div className="orbit-shell" data-playing={mode === "play" && !paused}>
         <header className="orbit-header">
           <div>
             <h1>
@@ -413,8 +439,13 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           </div>
           {mode === "play" ? (
             <>
-              <div className="orbit-progress" aria-label={`Delivery progress ${hud.progress}%`}>
-                <div style={{ width: `${hud.progress}%` }} />
+              <div className="orbit-progress">
+                <span>
+                  Stage {hud.stage}/{STAGES.length}
+                </span>
+                <div role="img" aria-label={`Delivery progress ${hud.progress}%`}>
+                  <div style={{ width: `${hud.progress}%` }} />
+                </div>
               </div>
               {hud.event ? (
                 <p className="orbit-event" role="status">
@@ -435,16 +466,24 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               />
               <div className="orbit-intro">
                 <h2>One small step. One sweet mission.</h2>
-                <p>Hop across cosmic cakes, collect star pastries and reach the rocket.</p>
+                <p>
+                  Five stages of cosmic cakes, each with more trouble coming at you. Reach the
+                  rocket!
+                </p>
                 <button className="orbit-primary" onClick={start} disabled={!ready}>
                   {ready ? "Let's bake off" : "Warming the oven"}
                   {ready ? <ArrowRight size={20} /> : null}
                 </button>
+                <p className="orbit-turn">Turn your phone sideways to see further ahead.</p>
               </div>
             </>
           ) : null}
+          {mode === "cleared" ? (
+            <StagePanel stage={hud.stage} score={hud.score} lives={hud.lives} onNext={advance} />
+          ) : null}
           {paused && mode === "play" ? (
             <PausePanel
+              stage={hud.stage}
               score={hud.score}
               lives={hud.lives}
               progress={hud.progress}
@@ -454,6 +493,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           {mode === "result" && result ? (
             <ResultPanel
               won={result.won}
+              stage={result.stage}
               score={result.score}
               collected={result.collected}
               pastries={result.pastries}

@@ -11,3 +11,9 @@
 - [x] Pickup chime, light buzz, pressed-button feedback, held input cleared on hide and cancel
 - [x] Pause and result panels in the cream-and-pink style
 - [x] Matching phone icons, README, tests and playthroughs
+
+## Stages and landscape
+- [x] Several stages per daily mission, each harder than the last
+- [x] Enemies that charge and fly at the player, in growing groups
+- [x] Full-screen landscape layout on phones; stage fits the window on laptops and tablets
+- [x] Tests, bot run through every stage, browser playthroughs both ways, README

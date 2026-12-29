@@ -2,7 +2,7 @@
 
 An original astronaut–pastry-chef platformer replaces the front page. Run across cosmic cake decks, collect star pastries, stomp drones, find espresso power-ups and reach the rocket before 180 seconds run out. Keyboard: arrows/A/D to move; Space/W/Up to jump. Touch: hold the left/right and Jump buttons. Release Jump for a shorter hop. Pause and sound controls sit above the game.
 
-Every UTC day uses a seeded course with bounded ground gaps, optional elevated rewards and three hearts. Pastries award 100 points, drones 150, espresso 200 with eight seconds of invincibility, and finishing adds 1000 plus 10 per remaining whole second. Falls and hits consume hearts; safe ground saves a respawn point. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
+A mission has five stages, and every UTC day builds each of them from a seed, so everyone plays the same course. Each stage has more enemies than the last, moving faster over wider gaps: drones patrol, burnt toast charges and leaps the gaps, and macaron saucers swoop in by air. The `STAGES` list in `src/lib/orbit-game.ts` sets the mix. Points carry over, each finished stage gives one heart back (up to three) and has its own 180 seconds, and a run ends when the hearts or the time run out. Pastries award 100 points, any enemy 150, espresso 200 with eight seconds of invincibility, and finishing a stage adds 1000 plus 10 per remaining whole second. Falls and hits consume hearts; safe ground saves a respawn point. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
 
 | Path                              | What it does                                                            |
 | --------------------------------- | ----------------------------------------------------------------------- |
@@ -14,7 +14,7 @@ Every UTC day uses a seeded course with bounded ground gaps, optional elevated r
 | `src/components/orbit-oven.tsx`   | The game screen, controls and score sending.                            |
 | `src/components/orbit-panels.tsx` | The pause and result panels.                                            |
 
-The painted look and the effects did not change the rules, speeds, course or scoring. Players who ask for reduced motion get no shaking, particles, bobbing or buzz.
+The game works with the phone held either way. Sideways, it fills the screen and the buttons sit on top of it. Players who ask for reduced motion get no shaking, particles, bobbing or buzz.
 
 The retained Stack Streak game code has not changed in this replacement. Its earlier changes are documented below. The new title and character are original proposed content.
 

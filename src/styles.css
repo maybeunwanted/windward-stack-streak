@@ -240,7 +240,7 @@
 }
 .orbit-stage {
   position: relative;
-  height: 620px;
+  height: clamp(340px, calc(100dvh - 216px), 620px);
   overflow: hidden;
   border: 4px solid var(--orbit-violet);
   border-radius: 28px;
@@ -332,13 +332,27 @@
   position: absolute;
   left: 20px;
   right: 20px;
-  top: 76px;
+  top: 72px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.orbit-progress > span {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgb(48 20 98 / 0.84);
+}
+.orbit-progress > div {
+  flex: 1;
   height: 10px;
   padding: 2px;
   background: rgb(48 20 98 / 0.84);
   border-radius: 99px;
 }
-.orbit-progress > div {
+.orbit-progress > div > div {
   height: 100%;
   min-width: 6px;
   background: linear-gradient(#b9ffe9, var(--orbit-mint) 45%, var(--orbit-mint-deep));
@@ -404,6 +418,9 @@
   font-size: 16px;
   line-height: 1.65;
   max-width: 28em;
+}
+.orbit-turn {
+  display: none;
 }
 .orbit-hello {
   position: absolute;
@@ -574,6 +591,38 @@
   width: 100%;
   min-height: 62px;
   font-size: 17px;
+}
+.orbit-next {
+  text-align: center;
+  outline: none;
+}
+.orbit-next-toast,
+.orbit-next-saucer {
+  position: relative;
+  width: auto;
+  height: 132px;
+  margin-bottom: 14px;
+}
+.orbit-next-saucer {
+  height: 104px;
+  margin: 0 0 42px 10px;
+}
+.orbit-next .orbit-tally {
+  margin-top: 12px;
+}
+.orbit-next-brief {
+  margin: 18px 0 20px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.orbit-next-brief strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 16px;
+  color: var(--orbit-berry);
+}
+.orbit-next .orbit-primary {
+  width: 100%;
 }
 .orbit-tally {
   display: flex;
@@ -752,8 +801,9 @@
   .orbit-progress {
     left: 10px;
     right: 10px;
-    top: 59px;
-    height: 8px;
+    top: 55px;
+    gap: 7px;
+    font-size: 11px;
   }
   .orbit-event {
     top: 80px;
@@ -780,7 +830,13 @@
   .orbit-hello {
     right: 7%;
     bottom: 5%;
-    height: 43%;
+    height: 40%;
+  }
+  .orbit-next-toast {
+    height: 100px;
+  }
+  .orbit-next-saucer {
+    height: 80px;
   }
   .orbit-controls {
     margin-top: 12px;
@@ -837,6 +893,15 @@
     padding-inline: 6px;
   }
 }
+/* The hint sits beside the chef, where there is room for it. */
+@media (max-width: 640px) and (min-height: 660px) and (pointer: coarse) {
+  .orbit-intro > .orbit-turn {
+    display: block;
+    max-width: 165px;
+    font-size: 12px;
+    color: var(--orbit-muted);
+  }
+}
 /* A short phone. */
 @media (max-width: 640px) and (max-height: 640px) {
   .orbit-hello {
@@ -846,46 +911,219 @@
     height: 96px;
   }
 }
-/* A phone held sideways. */
-@media (max-height: 600px) and (min-width: 641px) {
+/* A phone held sideways: the game fills the screen and the buttons sit under the thumbs. */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
   .orbit-page {
-    padding: 10px 20px;
+    --side-left: max(16px, env(safe-area-inset-left));
+    --side-right: max(16px, env(safe-area-inset-right));
+    height: 100dvh;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
+  .orbit-shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  /* The name shows on the start screen, and makes way for the score once play begins. */
   .orbit-header {
-    margin-bottom: 8px;
+    position: absolute;
+    z-index: 1;
+    top: 12px;
+    left: var(--side-left);
+    right: calc(var(--side-right) + 54px);
+    margin: 0;
+    min-height: 40px;
+    pointer-events: none;
+  }
+  .orbit-shell:not(:has(.orbit-ready)) .orbit-header {
+    clip-path: inset(50%);
+  }
+  .orbit-ready .orbit-hearts,
+  .orbit-ready .orbit-score,
+  .orbit-ready .orbit-time {
+    display: none;
+  }
+  .orbit-ready .orbit-icon {
+    margin-left: auto;
   }
   .orbit-header h1 {
-    font-size: 22px;
+    font-size: 24px;
   }
   .orbit-daily > span {
     display: inline;
     margin-left: 6px;
   }
   .orbit-stage {
-    height: calc(100dvh - 128px);
-    min-height: 220px;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .orbit-hud {
+    top: 10px;
+    left: var(--side-left);
+    right: var(--side-right);
+    gap: 8px;
+    font-size: 14px;
+  }
+  .orbit-hearts,
+  .orbit-score,
+  .orbit-time,
+  .orbit-icon {
+    height: 40px;
+  }
+  .orbit-icon {
+    width: 44px;
+  }
+  .orbit-progress {
+    top: 56px;
+    left: var(--side-left);
+    right: var(--side-right);
+    font-size: 11px;
+  }
+  .orbit-event {
+    top: 80px;
+    font-size: 14px;
+  }
+  .orbit-power {
+    top: 84px;
+    bottom: auto;
+    left: var(--side-left);
+    padding: 6px 12px;
+    font-size: 12px;
   }
   .orbit-intro {
-    top: 66px;
-    transform: none;
+    top: 50%;
+    left: calc(var(--side-left) + 8px);
+    right: auto;
+    width: min(440px, 58%);
+    transform: translateY(-42%);
   }
   .orbit-intro h2 {
-    font-size: 22px;
+    font-size: clamp(20px, 3.4vw, 28px);
   }
   .orbit-intro > p {
-    margin: 6px 0 12px;
+    margin: 8px 0 14px;
     font-size: 13px;
+    line-height: 1.55;
   }
   .orbit-hello {
-    height: 58%;
+    right: 10%;
+    bottom: 6%;
+    height: 66%;
+  }
+  .orbit-ready::after {
+    background: linear-gradient(
+      90deg,
+      rgb(35 12 78 / 0.85),
+      rgb(35 12 78 / 0.5) 50%,
+      transparent 78%
+    );
   }
   .orbit-controls {
-    margin-top: 10px;
+    position: absolute;
+    z-index: 2;
+    left: var(--side-left);
+    right: var(--side-right);
+    bottom: max(12px, env(safe-area-inset-bottom));
+    align-items: flex-end;
+    margin: 0;
+    pointer-events: none;
+  }
+  .orbit-shell[data-playing="false"] .orbit-controls,
+  .orbit-controls > p {
+    display: none;
   }
   .orbit-control {
-    height: 50px;
+    width: 82px;
+    height: 64px;
+    opacity: 0.86;
+    pointer-events: auto;
+  }
+  .orbit-jump {
+    width: 124px;
+  }
+  .orbit-overlay {
+    padding: 12px max(12px, env(safe-area-inset-right)) 14px max(12px, env(safe-area-inset-left));
+  }
+  /* Cards turn sideways as well: the picture on the left, the rest on the right. */
+  .orbit-card:not(.orbit-pause) {
+    display: grid;
+    grid-template-columns: 34% minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: center;
+    width: min(680px, 100%);
+    padding: 16px 18px;
+    border-width: 6px;
+    border-radius: 28px;
+  }
+  .orbit-card > * {
+    grid-column: 2;
+  }
+  .orbit-card > .orbit-finale {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    align-self: stretch;
+    height: auto;
+    min-height: 190px;
+    margin: -16px 0 -16px -18px;
+    border-radius: 21px 0 0 21px;
+  }
+  .orbit-result .orbit-finale {
+    margin-bottom: 8px;
+    border-radius: 21px 0 21px 0;
+  }
+  .orbit-card > form,
+  .orbit-card > section {
+    grid-column: 1 / -1;
+  }
+  .orbit-card h2 {
+    font-size: 21px;
+  }
+  .orbit-finale-chef {
+    height: 130px;
+  }
+  .orbit-finale-rocket {
+    height: 112px;
+    margin-right: 4px;
+  }
+  .orbit-next-toast {
+    height: 104px;
+  }
+  .orbit-next-saucer {
+    height: 66px;
+    margin: 0 0 100px -16px;
+  }
+  .orbit-next-brief {
+    margin: 12px 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .orbit-result-score {
+    margin-top: 0;
+    font-size: 38px;
+  }
+  .orbit-result-actions {
+    margin: 12px 0 14px;
+  }
+  .orbit-result-actions button {
+    min-height: 46px;
+    font-size: 13px;
+  }
+  .orbit-pause {
+    padding: 16px 20px;
   }
   .orbit-pause-chef {
     display: none;
+  }
+  .orbit-pause p {
+    margin: 4px 0 12px;
+  }
+  .orbit-tally {
+    margin-top: 12px;
   }
 }

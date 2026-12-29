@@ -45,6 +45,7 @@ export function createEffects() {
       score: g?.score ?? 0,
       collected: g?.collected ?? 0,
       power: g?.power ?? 0,
+      dunks: g?.dunks ?? 0,
       lives: g?.lives ?? 0,
       x: g?.x ?? 0,
       y: g?.y ?? 0,
@@ -144,7 +145,8 @@ export function createEffects() {
         if (g.collected > last.collected) starBurst(middle, g.y + 12, GOLD);
         if (g.power > last.power) starBurst(middle, g.y + 12, MINT);
         g.enemies.forEach((e, i) => {
-          if (e.alive || !last.alive[i]) return;
+          // An enemy that ran off the course leaves without a bang.
+          if (e.alive || !last.alive[i] || g.dunks === last.dunks) return;
           burst("puff", 9, e.x + 15, e.y + 12, BERRY, 75, 0.45, 9);
           starBurst(e.x + 15, e.y + 12, GOLD);
         });

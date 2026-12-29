@@ -1,6 +1,6 @@
 import { FRAMES, isLoaded, type OrbitArt, type SpriteName } from "./orbit-art";
 import { createEffects, type Effects, type Particle } from "./orbit-effects";
-import { GROUND, PLAYER_H, PLAYER_W, WORLD_H, type Game } from "./orbit-game";
+import { GROUND, PLAYER_H, PLAYER_W, WORLD_H, type Enemy, type Game } from "./orbit-game";
 
 type Context = CanvasRenderingContext2D;
 
@@ -14,6 +14,8 @@ export interface OrbitView {
   pan: { x: number; y: number };
   /** The player prefers reduced motion. */
   still: boolean;
+  /** A phone held sideways: the empty sky above the jumps is cropped, so everything is larger. */
+  low: boolean;
   /** The start screen shows a large portrait of the chef instead. */
   chefHidden: boolean;
 }
@@ -26,6 +28,18 @@ const CAKES: SpriteName[] = ["cakeChoc", "cakeBlue", "cakeBerry"];
 const RUN: SpriteName[] = ["run0", "run1", "run2", "run3"];
 /** World units run per drawn pose. */
 const STRIDE = 25;
+/** The least course a narrow screen shows, so enemies can be seen coming. */
+const MIN_SPAN = 450;
+/** How much of the world a low screen shows, measured up from the bottom. */
+const LOW_HEIGHT = 430;
+/** A light over the sky that gives each stage its own time of day. */
+const MOODS = [
+  null,
+  ["rgb(255 176 84 / 0.05)", "rgb(255 138 60 / 0.42)"],
+  ["rgb(20 60 150 / 0.4)", "rgb(40 190 190 / 0.3)"],
+  ["rgb(30 8 90 / 0.55)", "rgb(120 40 190 / 0.3)"],
+  ["rgb(90 0 50 / 0.5)", "rgb(255 60 60 / 0.38)"],
+] as const;
 
 /** Plain colours, drawn only when the sprite sheet could not load, so the game stays playable. */
 const PLAIN: Partial<Record<SpriteName, string>> = {
@@ -93,7 +107,13 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     c.fill();
   };
 
-  function backdrop(view: OrbitView, camera: number, cameraEnd: number, scale: number) {
+  function backdrop(
+    view: OrbitView,
+    stage: number,
+    camera: number,
+    cameraEnd: number,
+    scale: number,
+  ) {
     const { width, height } = view;
     if (isLoaded(art.sky)) {
       // The sky drifts slowly enough that its far edge never comes into view.
@@ -125,6 +145,14 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       haze.addColorStop(1, "rgb(92 38 128 / 0.55)");
       c.fillStyle = haze;
       c.fillRect(0, height - h, width, h);
+    }
+    const mood = MOODS[(stage - 1) % MOODS.length];
+    if (mood) {
+      const tint = c.createLinearGradient(0, 0, 0, height);
+      tint.addColorStop(0, mood[0]);
+      tint.addColorStop(1, mood[1]);
+      c.fillStyle = tint;
+      c.fillRect(0, 0, width, height);
     }
   }
 
@@ -173,6 +201,59 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     sprite("drone", cx, cy);
   }
 
+  function charger(e: Enemy, seed: number, view: OrbitView) {
+    const image = e.kind === "toast" ? art.toast : art.saucer;
+    const toast = e.kind === "toast";
+    const x = e.x + e.w / 2;
+    const w = toast ? 46 : 66;
+    const h = toast ? 55.5 : 41.8;
+    const beat = e.awake ? Math.sin(view.clock * (toast ? 17 : 5) + seed) : 0;
+    c.save();
+    if (toast) {
+      // Pivoting on its boots, it stomps from foot to foot.
+      c.translate(x, e.y + e.h + 3 - Math.abs(beat) * 3);
+      c.rotate(beat * 0.1);
+    } else {
+      light(warmGlow, x + 32, e.y + 18, 20 + beat * 3, 0.7);
+      c.translate(x + 7, e.y + e.h + 5);
+      c.rotate(beat * 0.05);
+    }
+    if (isLoaded(image)) c.drawImage(image, -w / 2, -h, w, h);
+    else {
+      c.fillStyle = toast ? "#8a4a22" : "#4fc4b4";
+      c.beginPath();
+      c.roundRect(-e.w / 2, -e.h, e.w, e.h, 9);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  /** A sign at the right edge for each enemy that is on its way but not yet in view. */
+  function warnings(g: Game, view: OrbitView, edge: number) {
+    for (const e of g.enemies) {
+      if (!e.alive || !e.awake || e.kind === "drone" || e.x < edge || e.x > edge + 260) continue;
+      const near = 1 - (e.x - edge) / 260;
+      const r = 11 + near * 4 + (view.still ? 0 : Math.sin(view.clock * 12) * 1.2);
+      const x = edge - 24;
+      const y = Math.min(e.y + e.h / 2, GROUND - 22);
+      c.globalAlpha = 0.45 + near * 0.55;
+      c.fillStyle = "#ff4f7f";
+      c.strokeStyle = PLUM;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(x + r + 8, y);
+      c.arc(x, y, r, 0.6, TAU - 0.6);
+      c.closePath();
+      c.stroke();
+      c.fill();
+      c.fillStyle = "#fff4dc";
+      c.font = `800 ${r * 1.35}px Unbounded, sans-serif`;
+      c.textAlign = "center";
+      c.fillText("!", x, y + r * 0.48);
+      c.globalAlpha = 1;
+    }
+  }
+
   function rocket(g: Game, view: OrbitView) {
     const x = g.end + 10;
     const flicker = Math.sin(view.clock * 13) * 0.5 + Math.sin(view.clock * 31) * 0.5;
@@ -197,7 +278,7 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
   }
 
   function chefPose(g: Game, fx: Effects): SpriteName {
-    if (g.status === "won") return "cheer";
+    if (g.status === "won" || g.status === "cleared") return "cheer";
     if (!g.grounded) return g.vy < 90 ? "jump" : "fall";
     if (Math.abs(g.vx) > 25) return RUN[Math.floor(fx.stride / STRIDE) % RUN.length] ?? "run0";
     return "idle";
@@ -285,19 +366,22 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     const { width, height, zoom, pan, still } = view;
     effects.update(g, view.dt, still);
     const fx = effects.fx;
-    const scale = height / WORLD_H;
+    const scale = Math.min(height / (view.low ? LOW_HEIGHT : WORLD_H), width / MIN_SPAN);
+    // A tall screen has room to spare: most of it goes to the sky, the rest under the cakes.
+    const spare = height - WORLD_H * scale;
+    const lift = spare > 0 ? spare * 0.6 : spare;
     const span = width / scale / zoom;
     const cameraEnd = Math.max(0, g.end - span + 140);
-    const camera = Math.max(0, Math.min(cameraEnd, g.x - span * 0.3));
+    const camera = Math.max(0, Math.min(cameraEnd, g.x - span * (span < 700 ? 0.2 : 0.3)));
     const shake = Math.sin(view.clock * 75) * fx.hit * fx.hit * 7 * scale;
 
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingQuality = "high";
     c.clearRect(0, 0, width, height);
-    backdrop(view, camera, cameraEnd, scale);
+    backdrop(view, g.stage, camera, cameraEnd, scale);
 
     c.save();
-    c.translate(pan.x + shake, pan.y);
+    c.translate(pan.x + shake, pan.y + lift * zoom);
     c.scale(scale * zoom, scale * zoom);
     c.translate(-camera, 0);
     sugarDust(camera, span, view.clock);
@@ -311,7 +395,8 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       if (!visible(p.x, p.x + p.w)) continue;
       if (p.kind === "wafer") sprite("wafer", p.x - 2, p.y, p.w + 4);
       else {
-        const name = cake === 0 ? "cakeLong" : (CAKES[(cake - 1) % CAKES.length] ?? "cakeBerry");
+        const name =
+          cake === 0 ? "cakeLong" : (CAKES[(cake + g.stage - 2) % CAKES.length] ?? "cakeBerry");
         sprite(name, p.x - 3, p.y, p.w + 6);
       }
     }
@@ -329,7 +414,9 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       c.restore();
     }
     g.enemies.forEach((e, i) => {
-      if (e.alive && visible(e.x, e.x + 30)) drone(e.x, e.y, i, view);
+      if (!e.alive || !visible(e.x, e.x + e.w)) return;
+      if (e.kind === "drone") drone(e.x, e.y, i, view);
+      else charger(e, i, view);
     });
 
     if (!view.chefHidden) {
@@ -337,6 +424,7 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       chef(g, fx, view);
     }
     for (const p of fx.particles) particle(p);
+    if (g.status === "play") warnings(g, view, camera + span);
     c.restore();
 
     if (fx.hit > 0) {

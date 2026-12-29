@@ -1,6 +1,8 @@
 import hills from "@/assets/orbit/candy_hills.webp.asset.json";
 import sky from "@/assets/orbit/candy_sky.webp.asset.json";
 import sprites from "@/assets/orbit/sprites.webp.asset.json";
+import saucer from "@/assets/orbit/macaron_saucer.webp.asset.json";
+import toast from "@/assets/orbit/burnt_toast.webp.asset.json";
 
 /** Where a drawing sits in the sprite sheet, its size in world units, and its anchor point. */
 interface Frame {
@@ -45,6 +47,8 @@ export interface OrbitArt {
   sky: HTMLImageElement;
   hills: HTMLImageElement;
   sprites: HTMLImageElement;
+  toast: HTMLImageElement;
+  saucer: HTMLImageElement;
   /** Settles once every picture has loaded or failed; the game is playable either way. */
   ready: Promise<void>;
 }
@@ -59,7 +63,13 @@ export function loadOrbitArt(): OrbitArt {
     image.src = url;
     return image;
   };
-  const images = { sky: load(sky.url), hills: load(hills.url), sprites: load(sprites.url) };
+  const images = {
+    sky: load(sky.url),
+    hills: load(hills.url),
+    sprites: load(sprites.url),
+    toast: load(toast.url),
+    saucer: load(saucer.url),
+  };
   const loaded = Promise.allSettled(Object.values(images).map((image) => image.decode()));
   const limit = new Promise((resolve) => setTimeout(resolve, 8000));
   art = { ...images, ready: Promise.race([loaded, limit]).then(() => undefined) };
