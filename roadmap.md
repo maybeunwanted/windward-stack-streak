@@ -4,3 +4,10 @@
 - [x] Separate daily top 20, optional name, retry and score sharing
 - [x] Matching art, phone icon and title
 - [x] Rules tests, browser playthrough and README
+
+## Visual upgrade (from the ChatGPT brief and reference pictures)
+- [x] Hand-painted chef, cakes, wafers, pastries, espresso, drone, rocket and layered sky
+- [x] Squash and stretch, crumbs, sparkles, drone puffs, sugar dust, espresso glow
+- [x] Pickup chime, light buzz, pressed-button feedback, held input cleared on hide and cancel
+- [x] Pause and result panels in the cream-and-pink style
+- [x] Matching phone icons, README, tests and playthroughs

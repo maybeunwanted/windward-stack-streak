@@ -1,24 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Heart,
-  Pause,
-  Play,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  Star,
-  Rocket,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import art from "@/assets/orbit/bakery.webp.asset.json";
-import { drawOrbit } from "@/lib/orbit-draw";
+import sky from "@/assets/orbit/candy_sky.webp.asset.json";
+import hello from "@/assets/orbit/chef_hello.webp.asset.json";
+import heart from "@/assets/orbit/heart.webp.asset.json";
+import star from "@/assets/orbit/star_pastry.webp.asset.json";
+import { loadOrbitArt } from "@/lib/orbit-art";
+import { createOrbitPainter } from "@/lib/orbit-draw";
 import { newGame, stepGame, type Game, type Input } from "@/lib/orbit-game";
+import { createOrbitSound, type SoundName } from "@/lib/orbit-sound";
 import { formatDay, utcDay } from "@/lib/daily";
 import { Leaderboard } from "./leaderboard";
 import { NamePrompt } from "./name-prompt";
+import { PausePanel, ResultPanel } from "./orbit-panels";
 import { readName, saveName } from "@/lib/player-name";
 import { cleanName, newRunId, postOrbitScore, DayClosedError } from "@/lib/scores";
 
@@ -28,7 +22,16 @@ interface Result {
   playDate: string;
   won: boolean;
   collected: number;
+  pastries: number;
+  lives: number;
 }
+
+/** A light buzz on phones that support it. */
+function buzz(milliseconds: number) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  navigator.vibrate?.(milliseconds);
+}
+
 export function OrbitOven({ serverTime }: { serverTime: number }) {
   const [offset] = useState(() => serverTime - Date.now());
   const today = useCallback(() => utcDay(Date.now() + offset), [offset]);
@@ -49,7 +52,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     pauseRef = useRef(false);
   const [muted, setMuted] = useState(false),
     muteRef = useRef(false),
-    audio = useRef<AudioContext | null>(null);
+    [sound] = useState(createOrbitSound),
+    [ready, setReady] = useState(false);
   const [result, setResult] = useState<Result | null>(null),
     [asking, setAsking] = useState(false),
     [shared, setShared] = useState(false);
@@ -74,6 +78,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         playDate: g.day,
         won: g.status === "won",
         collected: g.collected,
+        pastries: g.treats.filter((t) => !t.power).length,
+        lives: g.lives,
       };
       setResult(r);
       setMode("result");
@@ -83,27 +89,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       else submit(r, name);
     };
   }, [submit]);
-  const beep = useCallback((freq: number) => {
-    if (muteRef.current) return;
-    try {
-      const a = audio.current ?? new AudioContext();
-      audio.current = a;
-      void a.resume();
-      const o = a.createOscillator(),
-        v = a.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(freq, a.currentTime);
-      o.frequency.exponentialRampToValueAtTime(freq * 1.5, a.currentTime + 0.12);
-      v.gain.setValueAtTime(0.045, a.currentTime);
-      v.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.16);
-      o.connect(v);
-      v.connect(a.destination);
-      o.start();
-      o.stop(a.currentTime + 0.17);
-    } catch {
-      /* Sound is optional. */
-    }
-  }, []);
+  const play = useCallback(
+    (name: SoundName) => {
+      if (!muteRef.current) sound.play(name);
+    },
+    [sound],
+  );
   const start = () => {
     if (asking && result) {
       saveName("");
@@ -128,7 +119,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       power: 0,
     });
     setMode("play");
-    beep(440);
+    play("start");
   };
   const togglePause = () => {
     pauseRef.current = !pauseRef.current;
@@ -140,8 +131,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     if (!cv) return;
     const c = cv.getContext("2d");
     if (!c) return;
-    const sky = new Image();
-    sky.src = art.url;
+    const art = loadOrbitArt();
+    let mounted = true;
+    void art.ready.then(() => {
+      if (mounted) setReady(true);
+    });
+    const paint = createOrbitPainter(c, art);
     const preview = newGame(day);
     preview.x = 160;
     let raf = 0,
@@ -216,20 +211,44 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     const loop = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      clock += dt;
+      if (!still && !pauseRef.current) clock += dt;
       const g = game.current;
       if (g && g.status === "play" && !pauseRef.current) {
         acc += dt;
-        const old = g.score;
+        const { collected, power, lives } = g;
+        const drones = g.enemies.filter((e) => e.alive).length;
         while (acc >= 1 / 120) {
           stepGame(g, input.current, 1 / 120);
           acc -= 1 / 120;
         }
-        if (g.score > old) beep(g.power > 0 ? 740 : 620);
-        if (g.status !== "play") finishRef.current(g);
+        if (g.status !== "play") {
+          play(g.status === "won" ? "won" : "over");
+          finishRef.current(g);
+        } else if (g.lives < lives) {
+          play("hurt");
+          buzz(50);
+        } else if (g.power > power) {
+          play("espresso");
+          buzz(25);
+        } else if (g.enemies.filter((e) => e.alive).length < drones) {
+          play("stomp");
+          buzz(25);
+        } else if (g.collected > collected) {
+          play("pastry");
+          buzz(10);
+        }
       } else acc = 0;
       if (width && height)
-        drawOrbit(c, g ?? preview, width, height, sky, still ? 0 : clock, zoom, pan, still);
+        paint(g ?? preview, {
+          width,
+          height,
+          clock,
+          dt: pauseRef.current ? 0 : dt,
+          zoom,
+          pan,
+          still,
+          chefHidden: !g,
+        });
       ui += dt;
       if (g && ui > 0.1) {
         ui = 0;
@@ -272,6 +291,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     window.addEventListener("blur", blur);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      mounted = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
       cv.removeEventListener("wheel", wheel);
@@ -284,13 +304,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [day, beep]);
-  useEffect(
-    () => () => {
-      void audio.current?.close();
-    },
-    [],
-  );
+  }, [day, play]);
+  useEffect(() => () => sound.close(), [sound]);
   const answer = (name: string) => {
     if (!result) return;
     const cleaned = cleanName(name) ?? "";
@@ -314,7 +329,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   };
   const control = (key: keyof Input, on: boolean) => {
     input.current[key] = on;
-    if (on && key === "jump") beep(360);
+    if (on && key === "jump" && mode === "play" && !paused) play("jump");
   };
   const sendState = asking
     ? "asking"
@@ -330,16 +345,11 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       <div className="orbit-shell">
         <header className="orbit-header">
           <div>
-            <p className="orbit-eyebrow">Freshly baked in space</p>
             <h1>
               Orbit <span>Oven</span>
-              <span className="orbit-title-star" aria-hidden="true">
-                ✦
-              </span>
             </h1>
           </div>
           <div className="orbit-daily">
-            <span className="orbit-live" />
             Today's mission<span>{formatDay(day)}</span>
           </div>
         </header>
@@ -348,10 +358,10 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           aria-label="Orbit Oven platformer"
         >
           <img
-            src={art.url}
+            src={sky.url}
             alt=""
-            width={1792}
-            height={1008}
+            width={3072}
+            height={1024}
             fetchPriority="high"
             className="orbit-backdrop"
           />
@@ -362,19 +372,21 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             data-testid="orbit-canvas"
           />
           <div className="orbit-hud">
-            <div className="orbit-hearts" aria-label={`${hud.lives} hearts remaining`}>
+            <div className="orbit-hearts" role="img" aria-label={`${hud.lives} hearts remaining`}>
               {[0, 1, 2].map((i) => (
-                <Heart
+                <img
                   key={i}
-                  size={19}
-                  fill={i < hud.lives ? "currentColor" : "none"}
-                  className={i < hud.lives ? "" : "opacity-30"}
+                  src={heart.url}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className={i < hud.lives ? "" : "orbit-heart-lost"}
                 />
               ))}
             </div>
             <div className="orbit-score">
-              <Star size={16} fill="currentColor" />
-              <span data-testid="orbit-score">{hud.score.toLocaleString()}</span>
+              <img src={star.url} alt="" width={24} height={24} />
+              <span data-testid="orbit-score">{hud.score.toLocaleString("en")}</span>
             </div>
             <div className="orbit-time">
               {Math.floor(hud.time / 60)}:{String(hud.time % 60).padStart(2, "0")}
@@ -413,70 +425,54 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             </>
           ) : null}
           {mode === "ready" ? (
-            <div className="orbit-intro">
-              <span className="orbit-pill">A little chef. A giant leap.</span>
-              <h2>
-                One small step.
-                <br />
-                <span>One sweet mission.</span>
-              </h2>
-              <p>
-                Hop across cosmic cakes, collect star pastries,
-                <br className="hidden sm:block" /> and get our space chef to the rocket.
-              </p>
-              <button className="orbit-primary" onClick={start}>
-                <Rocket size={19} />
-                Let's bake off <ArrowRight size={18} />
-              </button>
-              <div className="orbit-intro-note">
-                <span>3 hearts</span>
-                <span>180 seconds</span>
-                <span>New course daily</span>
+            <>
+              <img
+                src={hello.url}
+                alt="A little astronaut chef in a mint spacesuit, waving hello"
+                width={384}
+                height={640}
+                className="orbit-hello"
+              />
+              <div className="orbit-intro">
+                <h2>One small step. One sweet mission.</h2>
+                <p>Hop across cosmic cakes, collect star pastries and reach the rocket.</p>
+                <button className="orbit-primary" onClick={start} disabled={!ready}>
+                  {ready ? "Let's bake off" : "Warming the oven"}
+                  {ready ? <ArrowRight size={20} /> : null}
+                </button>
               </div>
-            </div>
+            </>
           ) : null}
           {paused && mode === "play" ? (
-            <div className="orbit-pause">
-              <h2>Taking a breather</h2>
-              <p>Your mission is paused.</p>
-              <button className="orbit-primary" onClick={togglePause}>
-                <Play size={18} />
-                Keep baking
-              </button>
-            </div>
+            <PausePanel
+              score={hud.score}
+              lives={hud.lives}
+              progress={hud.progress}
+              onResume={togglePause}
+            />
           ) : null}
           {mode === "result" && result ? (
-            <div className="orbit-result">
-              <div className="orbit-result-inner">
-                <p className="orbit-eyebrow">
-                  {result.won ? "Fresh delivery, chef!" : "A delicious attempt"}
-                </p>
-                <h2>{result.won ? "Mission complete!" : "Next batch, better."}</h2>
-                <div className="orbit-result-score">
-                  {result.score.toLocaleString()}
-                  <span>points · {result.collected} star pastries</span>
-                </div>
-                <div className="orbit-result-actions">
-                  <button className="orbit-primary" onClick={start}>
-                    <RotateCcw size={17} />
-                    Bake again
-                  </button>
-                  <button className="orbit-secondary" onClick={() => void share()}>
-                    {shared ? "Score copied" : "Share score"}
-                  </button>
-                </div>
-                {asking ? <NamePrompt onAnswer={answer} /> : null}
-                <Leaderboard
-                  game="orbit"
-                  run={result}
-                  sendState={sendState}
-                  onRetry={() => submit(result, readName() ?? "")}
-                />
-              </div>
-            </div>
+            <ResultPanel
+              won={result.won}
+              score={result.score}
+              collected={result.collected}
+              pastries={result.pastries}
+              lives={result.lives}
+              shared={shared}
+              onReplay={start}
+              onShare={() => void share()}
+            >
+              {asking ? <NamePrompt onAnswer={answer} /> : null}
+              <Leaderboard
+                game="orbit"
+                run={result}
+                sendState={sendState}
+                onRetry={() => submit(result, readName() ?? "")}
+              />
+            </ResultPanel>
           ) : null}
         </section>
-        <footer className="orbit-controls">
+        <footer className="orbit-controls" onContextMenu={(e) => e.preventDefault()}>
           <div className="orbit-move">
             {(["left", "right"] as const).map((k) => (
               <button
@@ -499,10 +495,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               </button>
             ))}
           </div>
-          <p>
-            <span>Made of stardust & sugar</span>
-            <br />← → / A D to move · Space to jump
-          </p>
+          <p>Arrow keys or A and D to move. Space to jump.</p>
           <button
             aria-label="Jump"
             className="orbit-control orbit-jump"
@@ -523,7 +516,6 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           </button>
         </footer>
       </div>
-      <p className="orbit-bottom">Same universe today. A whole new adventure tomorrow.</p>
     </main>
   );
 }

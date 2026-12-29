@@ -1,233 +1,357 @@
-import { PLAYER_H, PLAYER_W, WORLD_H, type Game } from "./orbit-game";
-const C = { mint: "#5ff2e2", cream: "#fff4dc", gold: "#ffc94a", pink: "#f2668c", night: "#101b35" };
-function round(
-  c: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  color: string,
-) {
-  c.fillStyle = color;
-  c.beginPath();
-  c.roundRect(x, y, w, h, r);
-  c.fill();
+import { FRAMES, isLoaded, type OrbitArt, type SpriteName } from "./orbit-art";
+import { createEffects, type Effects, type Particle } from "./orbit-effects";
+import { GROUND, PLAYER_H, PLAYER_W, WORLD_H, type Game } from "./orbit-game";
+
+type Context = CanvasRenderingContext2D;
+
+export interface OrbitView {
+  width: number;
+  height: number;
+  /** Seconds of play, for bobbing and spinning. It stands still while paused. */
+  clock: number;
+  dt: number;
+  zoom: number;
+  pan: { x: number; y: number };
+  /** The player prefers reduced motion. */
+  still: boolean;
+  /** The start screen shows a large portrait of the chef instead. */
+  chefHidden: boolean;
 }
-function star(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
-  c.fillStyle = color;
+
+const TAU = Math.PI * 2;
+const PLUM = "#2c1236";
+const GOLD = "#ffd35c";
+const MINT = "#7df0cf";
+const CAKES: SpriteName[] = ["cakeChoc", "cakeBlue", "cakeBerry"];
+const RUN: SpriteName[] = ["run0", "run1", "run2", "run3"];
+/** World units run per drawn pose. */
+const STRIDE = 25;
+
+/** Plain colours, drawn only when the sprite sheet could not load, so the game stays playable. */
+const PLAIN: Partial<Record<SpriteName, string>> = {
+  star: GOLD,
+  cup: "#fff4dc",
+  drone: "#f0609a",
+  rocket: "#fff4dc",
+  wafer: "#dda66b",
+  cakeLong: "#e8a552",
+  cakeBerry: "#e8a552",
+  cakeChoc: "#6b3f34",
+  cakeBlue: "#f3cf5e",
+};
+
+function tracePastryStar(c: Context, x: number, y: number, r: number, turn: number) {
   c.beginPath();
   for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5 - Math.PI / 2;
-    const rr = i % 2 ? r * 0.48 : r;
-    const px = x + Math.cos(a) * rr,
-      py = y + Math.sin(a) * rr;
-    if (i === 0) c.moveTo(px, py);
-    else c.lineTo(px, py);
+    const angle = turn + (i * Math.PI) / 5 - Math.PI / 2;
+    const reach = i % 2 ? r * 0.45 : r;
+    c.lineTo(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach);
   }
   c.closePath();
-  c.fill();
 }
-/** Original astronaut pastry chef: mint suit, glass bubble, chef toque and scarf. */
-export function drawChef(
-  c: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  scale: number,
-  phase: number,
-  facing: number,
-  power: boolean,
-) {
-  c.save();
-  c.translate(x, y);
-  c.scale(scale * facing, scale);
-  if (power) {
-    c.shadowColor = C.gold;
-    c.shadowBlur = 20;
+
+/** A soft round light, painted once: canvas blur is too slow to repeat every frame on a phone. */
+function makeGlow(color: string) {
+  const glow = document.createElement("canvas");
+  glow.width = glow.height = 128;
+  const c = glow.getContext("2d");
+  if (c) {
+    const light = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    light.addColorStop(0, color);
+    light.addColorStop(0.35, `${color}88`);
+    light.addColorStop(1, `${color}00`);
+    c.fillStyle = light;
+    c.fillRect(0, 0, 128, 128);
   }
-  round(c, -19, 6, 12, 24, 5, C.pink); // oxygen backpack
-  round(c, -11, 13, 23, 24, 7, C.mint);
-  round(c, -13, 33, 10, 10, 4, C.cream);
-  round(c, 4, 33 + Math.sin(phase) * 3, 10, 10, 4, C.cream);
-  round(c, -18, 17 + Math.sin(phase) * 3, 8, 16, 4, C.cream);
-  round(c, 12, 17 - Math.sin(phase) * 3, 8, 16, 4, C.cream);
-  round(c, -11, 12, 25, 6, 2, C.pink);
-  c.fillStyle = "#f8c39b";
-  c.beginPath();
-  c.ellipse(0, 1, 11, 12, 0, 0, Math.PI * 2);
-  c.fill();
-  round(c, -9, -3, 18, 9, 4, C.night);
-  c.fillStyle = C.cream;
-  c.fillRect(-6, -1, 3, 3);
-  c.fillRect(4, -1, 3, 3);
-  c.fillStyle = C.cream;
-  for (const [tx, ty, r] of [
-    [-9, -15, 8],
-    [0, -19, 10],
-    [9, -15, 8],
-  ]) {
+  return glow;
+}
+
+/** Draws the game. It only reads the game's state, so a new look can't change a score. */
+export function createOrbitPainter(c: Context, art: OrbitArt) {
+  const effects = createEffects();
+  const goldGlow = makeGlow(GOLD);
+  const mintGlow = makeGlow(MINT);
+  const warmGlow = makeGlow("#ff9a5c");
+
+  const light = (glow: HTMLCanvasElement, x: number, y: number, r: number, alpha: number) => {
+    c.globalAlpha = alpha;
+    c.drawImage(glow, x - r, y - r, r * 2, r * 2);
+    c.globalAlpha = 1;
+  };
+
+  const sprite = (name: SpriteName, x: number, y: number, width?: number) => {
+    const f = FRAMES[name];
+    if (isLoaded(art.sprites)) {
+      const w = width ?? f.w;
+      c.drawImage(art.sprites, f.sx, f.sy, f.sw, f.sh, x - f.ax, y - f.ay, w, f.h);
+      return;
+    }
+    c.fillStyle = PLAIN[name] ?? MINT;
     c.beginPath();
-    c.arc(tx!, ty!, r!, 0, Math.PI * 2);
+    const top = width ? y : y - f.ay;
+    c.roundRect(x - f.ax, top, width ?? f.w, f.h - (width ? f.ay : 0), 8);
     c.fill();
-  }
-  round(c, -11, -16, 22, 10, 3, C.cream);
-  c.fillStyle = "rgb(173 244 255 / .13)";
-  c.strokeStyle = "rgb(193 253 255 / .8)";
-  c.lineWidth = 2;
-  c.beginPath();
-  c.arc(0, -2, 24, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-  c.strokeStyle = "rgb(255 255 255 / .65)";
-  c.lineWidth = 3;
-  c.beginPath();
-  c.arc(0, -2, 19, 3.5, 4.2);
-  c.stroke();
-  round(c, -7, 23, 14, 8, 3, C.cream);
-  star(c, 0, 27, 4, C.pink);
-  c.restore();
-}
-export function drawOrbit(
-  c: CanvasRenderingContext2D,
-  g: Game,
-  width: number,
-  height: number,
-  sky: HTMLImageElement,
-  clock: number,
-  zoom: number,
-  pan: { x: number; y: number },
-  still: boolean,
-) {
-  const scale = height / WORLD_H;
-  const view = width / scale / zoom;
-  const camera = Math.max(0, Math.min(g.end - view + 140, g.x - view * 0.3));
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, width, height);
-  const bg = c.createLinearGradient(0, 0, 0, height);
-  bg.addColorStop(0, "#10182f");
-  bg.addColorStop(1, "#34345f");
-  c.fillStyle = bg;
-  c.fillRect(0, 0, width, height);
-  if (sky.complete && sky.naturalWidth) {
-    const h = height,
-      w = (h * sky.naturalWidth) / sky.naturalHeight;
-    const shift = -(camera * 0.09) % w;
-    c.drawImage(sky, shift, 0, w, h);
-    c.drawImage(sky, shift + w, 0, w, h);
-  }
-  c.save();
-  c.translate(pan.x, pan.y);
-  c.scale(scale * zoom, scale * zoom);
-  c.translate(-camera, 0);
-  // distant orbit paths and station lights
-  c.strokeStyle = "rgb(255 244 220 / .12)";
-  c.lineWidth = 1;
-  for (let i = 0; i < 5; i++) {
-    c.beginPath();
-    c.ellipse(camera + view * 0.7, 150, 350 + i * 50, 130 + i * 25, -0.18, 0, Math.PI * 2);
-    c.stroke();
-  }
-  for (const p of g.platforms) {
-    if (p.x + p.w < camera - 100 || p.x > camera + view + 100) continue;
-    if (p.kind === "cake") {
-      round(c, p.x, p.y + 8, p.w, p.h, 15, "#71465d");
-      round(c, p.x, p.y + 35, p.w, 12, 4, "#b77a83");
-      round(c, p.x, p.y + 78, p.w, 12, 4, "#b77a83");
-      round(c, p.x, p.y, p.w, 22, 10, C.cream);
-      for (let x = p.x + 12; x < p.x + p.w - 10; x += 28) {
-        round(c, x, p.y + 12, 13, 17 + (x % 3) * 3, 6, C.cream);
-      }
-      for (let x = p.x + 18; x < p.x + p.w - 10; x += 35) {
+  };
+
+  function backdrop(view: OrbitView, camera: number, cameraEnd: number, scale: number) {
+    const { width, height } = view;
+    if (isLoaded(art.sky)) {
+      // The sky drifts slowly enough that its far edge never comes into view.
+      const ratio = art.sky.naturalWidth / art.sky.naturalHeight;
+      const w = Math.max(width, height * ratio);
+      const spare = Math.min(w - width, cameraEnd * scale * 0.14);
+      const shift = cameraEnd > 0 ? (camera / cameraEnd) * spare : 0;
+      c.drawImage(art.sky, -shift, 0, w, w / ratio);
+    }
+    if (isLoaded(art.hills)) {
+      const h = height * 0.42;
+      const w = (h * art.hills.naturalWidth) / art.hills.naturalHeight;
+      const offset = camera * scale * 0.32;
+      // Every other copy is mirrored, so neighbouring edges always meet.
+      for (let i = Math.floor(offset / w); i * w - offset < width; i++) {
         c.save();
-        c.translate(x, p.y + 7);
-        c.rotate(x * 0.04);
-        round(c, -3, -1, 7, 3, 1, x % 2 ? C.pink : C.mint);
+        c.translate(i * w - offset, height - h);
+        if (i % 2) {
+          c.translate(w, 0);
+          c.scale(-1, 1);
+        }
+        c.drawImage(art.hills, 0, 0, w + 1, h);
         c.restore();
       }
-      round(c, p.x + 8, p.y + 110, p.w - 16, 7, 3, "#423951");
-    } else {
-      round(c, p.x, p.y, p.w, p.h, 7, "#d59b61");
-      round(c, p.x, p.y, p.w, 6, 3, C.cream);
-      c.strokeStyle = "#88532e";
-      for (let x = p.x + 12; x < p.x + p.w; x += 15) {
+      // Warm haze pushes the hills back behind the course.
+      const haze = c.createLinearGradient(0, height - h, 0, height);
+      haze.addColorStop(0, "rgb(255 158 170 / 0)");
+      haze.addColorStop(0.55, "rgb(236 122 178 / 0.34)");
+      haze.addColorStop(1, "rgb(92 38 128 / 0.55)");
+      c.fillStyle = haze;
+      c.fillRect(0, height - h, width, h);
+    }
+  }
+
+  function sugarDust(camera: number, span: number, clock: number) {
+    c.fillStyle = "#fff4dc";
+    for (let i = 0; i < 34; i++) {
+      const depth = 0.35 + (i % 4) * 0.15;
+      const across = i * 137.5 + clock * (4 + (i % 5)) - camera * depth;
+      const x = camera + (((across % span) + span) % span);
+      const y = 40 + ((i * 71.3) % 370) + Math.sin(clock * 0.8 + i) * 6;
+      c.globalAlpha = 0.25 + (i % 4) * 0.13;
+      c.beginPath();
+      c.arc(x, y, i % 6 === 0 ? 2.1 : 1.1, 0, TAU);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+  }
+
+  function drone(x: number, y: number, seed: number, view: OrbitView) {
+    const bob = Math.sin(view.clock * 4 + seed) * 1.8;
+    const cx = x + 15;
+    const cy = y + 10 + bob;
+    light(mintGlow, cx, cy + 19, 15, 0.55);
+    for (const side of [-1, 1]) {
+      const hub = cx + side * 22.5;
+      c.strokeStyle = PLUM;
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.moveTo(hub, cy + 3);
+      c.lineTo(hub, cy - 4);
+      c.stroke();
+      c.globalAlpha = 0.35;
+      c.fillStyle = "#d5fff0";
+      c.beginPath();
+      c.ellipse(hub, cy - 4, 12, 2.6, 0, 0, TAU);
+      c.fill();
+      c.globalAlpha = 1;
+      const blade = view.still ? 11 : 11 * Math.cos(view.clock * 34 + side);
+      c.strokeStyle = "#d5fff0";
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(hub - blade, cy - 4);
+      c.lineTo(hub + blade, cy - 4);
+      c.stroke();
+    }
+    sprite("drone", cx, cy);
+  }
+
+  function rocket(g: Game, view: OrbitView) {
+    const x = g.end + 10;
+    const flicker = Math.sin(view.clock * 13) * 0.5 + Math.sin(view.clock * 31) * 0.5;
+    light(goldGlow, x, GROUND - 80, 125, 0.3);
+    light(warmGlow, x, GROUND - 6, 40 + flicker * 4, 0.85);
+    sprite("rocket", x, GROUND + 3);
+  }
+
+  function shadowUnderChef(g: Game) {
+    const feet = g.y + PLAYER_H;
+    let floor = Infinity;
+    for (const p of g.platforms)
+      if (p.y >= feet - 1 && g.x + PLAYER_W > p.x && g.x < p.x + p.w) floor = Math.min(floor, p.y);
+    if (floor === Infinity) return;
+    const near = Math.max(0, 1 - (floor - feet) / 170);
+    c.globalAlpha = 0.12 + near * 0.22;
+    c.fillStyle = PLUM;
+    c.beginPath();
+    c.ellipse(g.x + PLAYER_W / 2, floor + 2, 11 + near * 9, 2.2 + near * 1.6, 0, 0, TAU);
+    c.fill();
+    c.globalAlpha = 1;
+  }
+
+  function chefPose(g: Game, fx: Effects): SpriteName {
+    if (g.status === "won") return "cheer";
+    if (!g.grounded) return g.vy < 90 ? "jump" : "fall";
+    if (Math.abs(g.vx) > 25) return RUN[Math.floor(fx.stride / STRIDE) % RUN.length] ?? "run0";
+    return "idle";
+  }
+
+  function chef(g: Game, fx: Effects, view: OrbitView) {
+    const x = g.x + PLAYER_W / 2;
+    const feet = g.y + PLAYER_H;
+    if (g.power > 0) {
+      const pulse = Math.sin(view.clock * 7) * 3;
+      // The glow flutters in the last two seconds, as a warning.
+      const ending = g.power < 2 && !view.still && Math.floor(view.clock * 9) % 2 === 0;
+      light(mintGlow, x, feet - 36, 62 + pulse, ending ? 0.35 : 0.85);
+      c.strokeStyle = MINT;
+      c.lineWidth = 2;
+      c.globalAlpha = ending ? 0.3 : 0.9;
+      c.beginPath();
+      c.ellipse(x, feet - 36, 37 + pulse * 0.6, 45 + pulse * 0.6, 0, 0, TAU);
+      c.stroke();
+      c.globalAlpha = 1;
+    }
+    const breathe = g.grounded && Math.abs(g.vx) < 25 ? Math.sin(view.clock * 2.6) * 0.012 : 0;
+    const stretch = view.still
+      ? 0
+      : fx.jumping * 0.12 + (g.grounded ? 0 : Math.abs(g.vy) * 0.00009) - fx.landing * 0.17;
+    c.save();
+    c.translate(x, feet + 1);
+    c.rotate(g.grounded ? 0 : fx.facing * Math.max(-0.1, Math.min(0.1, g.vy * 0.00018)));
+    c.scale(fx.facing * (1 - stretch * 0.8), 1 + stretch + breathe);
+    if (g.invincible > 0 && Math.floor(g.invincible * 9) % 2 === 0) c.globalAlpha = 0.4;
+    sprite(chefPose(g, fx), 0, 0);
+    c.restore();
+  }
+
+  function particle(p: Particle) {
+    const left = Math.max(0, p.life / p.maxLife);
+    c.globalAlpha = Math.min(1, left * 1.6);
+    c.fillStyle = p.color;
+    switch (p.kind) {
+      case "flash":
+        light(p.color === MINT ? mintGlow : goldGlow, p.x, p.y, p.size * (1.3 - left * 0.5), left);
+        break;
+      case "streak": {
+        const pace = Math.hypot(p.vx, p.vy) || 1;
+        c.strokeStyle = p.color;
+        c.lineWidth = 2.4 * left;
+        c.lineCap = "round";
         c.beginPath();
-        c.moveTo(x, p.y + 8);
-        c.lineTo(x, p.y + 20);
+        c.moveTo(p.x, p.y);
+        c.lineTo(p.x + (p.vx / pace) * p.size * left, p.y + (p.vy / pace) * p.size * left);
         c.stroke();
+        break;
+      }
+      case "spark":
+        tracePastryStar(c, p.x, p.y, p.size * (0.5 + left * 0.5), p.life * 5);
+        c.strokeStyle = PLUM;
+        c.lineWidth = 1.4;
+        c.stroke();
+        c.fill();
+        break;
+      case "points":
+        c.font = `800 ${p.size}px Unbounded, sans-serif`;
+        c.textAlign = "center";
+        c.lineJoin = "round";
+        c.lineWidth = 5;
+        c.strokeStyle = PLUM;
+        c.strokeText(p.text ?? "", p.x, p.y);
+        c.fillText(p.text ?? "", p.x, p.y);
+        break;
+      case "puff":
+        c.globalAlpha = left * 0.75;
+        c.beginPath();
+        c.arc(p.x, p.y, p.size * (1.5 - left * 0.7), 0, TAU);
+        c.fill();
+        break;
+      case "crumb":
+        c.beginPath();
+        c.arc(p.x, p.y, p.size, 0, TAU);
+        c.fill();
+    }
+    c.globalAlpha = 1;
+  }
+
+  return function draw(g: Game, view: OrbitView) {
+    const { width, height, zoom, pan, still } = view;
+    effects.update(g, view.dt, still);
+    const fx = effects.fx;
+    const scale = height / WORLD_H;
+    const span = width / scale / zoom;
+    const cameraEnd = Math.max(0, g.end - span + 140);
+    const camera = Math.max(0, Math.min(cameraEnd, g.x - span * 0.3));
+    const shake = Math.sin(view.clock * 75) * fx.hit * fx.hit * 7 * scale;
+
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.imageSmoothingQuality = "high";
+    c.clearRect(0, 0, width, height);
+    backdrop(view, camera, cameraEnd, scale);
+
+    c.save();
+    c.translate(pan.x + shake, pan.y);
+    c.scale(scale * zoom, scale * zoom);
+    c.translate(-camera, 0);
+    sugarDust(camera, span, view.clock);
+
+    const visible = (left: number, right: number) =>
+      right > camera - 60 && left < camera + span + 60;
+    let cakes = 0;
+    for (const p of g.platforms) {
+      // The first cake is the long one; the rest take turns.
+      const cake = p.kind === "cake" ? cakes++ : 0;
+      if (!visible(p.x, p.x + p.w)) continue;
+      if (p.kind === "wafer") sprite("wafer", p.x - 2, p.y, p.w + 4);
+      else {
+        const name = cake === 0 ? "cakeLong" : (CAKES[(cake - 1) % CAKES.length] ?? "cakeBerry");
+        sprite(name, p.x - 3, p.y, p.w + 6);
       }
     }
-  }
-  for (const t of g.treats) {
-    if (t.taken || t.x < camera - 40 || t.x > camera + view + 40) continue;
-    const y = t.y + (still ? 0 : Math.sin(clock * 3 + t.x) * 3);
-    c.save();
-    c.shadowColor = t.power ? C.mint : C.gold;
-    c.shadowBlur = 12;
-    if (t.power) {
-      round(c, t.x - 11, y - 13, 22, 24, 5, C.cream);
-      round(c, t.x - 8, y - 9, 16, 9, 3, "#6e3e4a");
-      c.strokeStyle = C.mint;
-      c.lineWidth = 3;
-      c.strokeRect(t.x + 11, y - 7, 6, 10);
-    } else {
-      star(c, t.x, y, 13, C.gold);
-      star(c, t.x - 2, y - 2, 7, C.cream);
+    if (visible(g.end - 60, g.end + 130)) rocket(g, view);
+
+    for (const t of g.treats) {
+      if (t.taken || !visible(t.x, t.x)) continue;
+      const y = t.y + Math.sin(view.clock * 3 + t.x) * 3;
+      const beat = Math.sin(view.clock * 4 + t.x) * 2;
+      light(t.power ? mintGlow : goldGlow, t.x, y, (t.power ? 38 : 29) + beat, 0.75);
+      c.save();
+      c.translate(t.x, y);
+      c.rotate(Math.sin(view.clock * 1.8 + t.x) * 0.14);
+      sprite(t.power ? "cup" : "star", 0, 0);
+      c.restore();
     }
+    g.enemies.forEach((e, i) => {
+      if (e.alive && visible(e.x, e.x + 30)) drone(e.x, e.y, i, view);
+    });
+
+    if (!view.chefHidden) {
+      shadowUnderChef(g);
+      chef(g, fx, view);
+    }
+    for (const p of fx.particles) particle(p);
     c.restore();
-  }
-  for (const e of g.enemies) {
-    if (!e.alive) continue;
-    c.save();
-    c.translate(e.x + 15, e.y + 15);
-    round(c, -19, -10, 38, 21, 8, C.pink);
-    round(c, -12, -8, 24, 10, 4, C.night);
-    c.fillStyle = C.cream;
-    c.fillRect(-8, -5, 5, 4);
-    c.fillRect(4, -5, 5, 4);
-    c.strokeStyle = C.mint;
-    c.lineWidth = 3;
-    c.beginPath();
-    c.moveTo(-28, -13);
-    c.lineTo(-11, -13);
-    c.moveTo(11, -13);
-    c.lineTo(28, -13);
-    c.stroke();
-    c.restore();
-  }
-  // finish rocket
-  const rx = g.end + 10;
-  c.save();
-  c.translate(rx, 430);
-  round(c, -25, -110, 50, 102, 22, C.cream);
-  round(c, -17, -81, 34, 34, 16, C.mint);
-  round(c, -11, -77, 22, 23, 10, C.night);
-  c.fillStyle = C.pink;
-  c.beginPath();
-  c.moveTo(-25, -45);
-  c.lineTo(-43, 0);
-  c.lineTo(-20, -8);
-  c.fill();
-  c.beginPath();
-  c.moveTo(25, -45);
-  c.lineTo(43, 0);
-  c.lineTo(20, -8);
-  c.fill();
-  star(c, 0, -27, 10, C.gold);
-  c.restore();
-  if (g.invincible <= 0 || Math.floor(clock * 12) % 2 === 0)
-    drawChef(
-      c,
-      g.x + PLAYER_W / 2,
-      g.y,
-      1,
-      g.grounded ? clock * Math.abs(g.vx) * 0.07 : 0,
-      g.vx < 0 ? -1 : 1,
-      g.power > 0,
-    );
-  // small shadow beneath chef, no state effects
-  c.fillStyle = "rgb(16 27 53 / .2)";
-  c.beginPath();
-  c.ellipse(g.x + 15, g.y + PLAYER_H + 2, 18, 4, 0, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
+
+    if (fx.hit > 0) {
+      const sting = c.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.3,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.7,
+      );
+      sting.addColorStop(0, "rgb(240 64 120 / 0)");
+      sting.addColorStop(1, `rgb(240 64 120 / ${0.65 * fx.hit})`);
+      c.fillStyle = sting;
+      c.fillRect(0, 0, width, height);
+    }
+  };
 }

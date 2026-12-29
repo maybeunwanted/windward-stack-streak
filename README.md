@@ -4,7 +4,17 @@ An original astronaut–pastry-chef platformer replaces the front page. Run acro
 
 Every UTC day uses a seeded course with bounded ground gaps, optional elevated rewards and three hearts. Pastries award 100 points, drones 150, espresso 200 with eight seconds of invincibility, and finishing adds 1000 plus 10 per remaining whole second. Falls and hits consume hearts; safe ground saves a respawn point. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
 
-Pure rules: `src/lib/orbit-game.ts`; drawing: `src/lib/orbit-draw.ts`; app: `src/components/orbit-oven.tsx`. Tests cover daily seeds, gap bounds, jumping, rewards, hearts and completion.
+| Path                              | What it does                                                            |
+| --------------------------------- | ----------------------------------------------------------------------- |
+| `src/lib/orbit-game.ts`           | The rules and the daily course, with tests beside it.                   |
+| `src/lib/orbit-draw.ts`           | Draws the sky, cakes, treats, drones, rocket and chef.                  |
+| `src/lib/orbit-effects.ts`        | Crumbs, sparkles, squash and stretch. Reads the game, never changes it. |
+| `src/lib/orbit-art.ts`            | Loads the painted pictures and knows where each sits in the sheet.      |
+| `src/lib/orbit-sound.ts`          | The sound effects.                                                      |
+| `src/components/orbit-oven.tsx`   | The game screen, controls and score sending.                            |
+| `src/components/orbit-panels.tsx` | The pause and result panels.                                            |
+
+The painted look and the effects did not change the rules, speeds, course or scoring. Players who ask for reduced motion get no shaking, particles, bobbing or buzz.
 
 The retained Stack Streak game code has not changed in this replacement. Its earlier changes are documented below. The new title and character are original proposed content.
 

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import art from "@/assets/orbit/bakery.webp.asset.json";
+import sky from "@/assets/orbit/candy_sky.webp.asset.json";
+import sprites from "@/assets/orbit/sprites.webp.asset.json";
 import { OrbitOven } from "@/components/orbit-oven";
 import { getServerTime } from "@/lib/time.functions";
 
@@ -24,7 +25,8 @@ export const Route = createFileRoute("/")({
     links: [
       { rel: "canonical", href: "/" },
       // The game draws these on its first frame, so fetch them with the page.
-      { rel: "preload", as: "image", href: art.url },
+      { rel: "preload", as: "image", href: sky.url },
+      { rel: "preload", as: "image", href: sprites.url },
     ],
   }),
   component: Index,
