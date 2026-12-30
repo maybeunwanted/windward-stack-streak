@@ -95,6 +95,70 @@ export interface Stage {
   /** The enemies waiting at each cake after the first, in turn. */
   waves: { drones: number; toast: number; saucers: number }[];
 }
+/** Chosen by the player. Everyone on the same level plays the same course on the same day. */
+export type Level = "easy" | "medium" | "hard";
+export const LEVELS: Record<
+  Level,
+  {
+    name: string;
+    brief: string;
+    hearts: number;
+    /** How many toast and saucers come, and how fast everything moves, against medium. */
+    enemies: number;
+    speed: number;
+    gap: number;
+    /** Places on the main path that need a double jump, and how high and wide those are. */
+    doubles: number;
+    ledge: number;
+    chasm: number;
+    bossHp: number;
+    points: number;
+  }
+> = {
+  easy: {
+    name: "Easy",
+    brief: "4 hearts, fewer and slower enemies. Half points.",
+    hearts: 4,
+    enemies: 0.6,
+    speed: 0.8,
+    gap: 0.85,
+    doubles: 2,
+    ledge: 146,
+    chasm: 292,
+    bossHp: 9,
+    points: 0.5,
+  },
+  medium: {
+    name: "Medium",
+    brief: "3 hearts, the full crew of enemies.",
+    hearts: 3,
+    enemies: 1,
+    speed: 1,
+    gap: 1,
+    doubles: 3,
+    ledge: 158,
+    chasm: 305,
+    bossHp: 12,
+    points: 1,
+  },
+  hard: {
+    name: "Hard",
+    brief: "2 hearts, more and faster enemies. Double points.",
+    hearts: 2,
+    enemies: 1.4,
+    speed: 1.2,
+    gap: 1.12,
+    doubles: 4,
+    ledge: 170,
+    chasm: 320,
+    bossHp: 16,
+    points: 2,
+  },
+};
+export const LEVEL_IDS = ["easy", "medium", "hard"] as const satisfies Level[];
+/** Pulls the chef down this much less on a low gravity day. */
+export const FLOATY = 0.72;
+
 const wave = (drones: number, toast: number, saucers: number) => ({ drones, toast, saucers });
 /** One mission. Every stage brings more enemies than the last, moving faster over wider gaps. */
 export const STAGES: Stage[] = [
@@ -180,7 +244,7 @@ export function twistFor(day: string) {
   return TWISTS[index % TWISTS.length] ?? TWISTS[0]!;
 }
 
-const make = (
+export const make = (
   kind: PlatformKind,
   x: number,
   y: number,
@@ -202,10 +266,70 @@ const make = (
   touched: 0,
 });
 const JELLY_H = 34;
-/** The height of one jump, with a little to spare. */
-const TIER = 94;
+/** Between the ledges of a tower: more than one jump can reach on any day, within a double jump. */
+const TIER = 165;
 /** How much higher the next cake may be. The course climbs on average. */
 const RISES = [48, 36, 48, 24, 0, -36];
+
+const foe = { range: 0, floor: 0, dir: -1, vy: 0, awake: false, alive: true };
+/** `left` and `range` say where it patrols; `y` is the height of its body. */
+export const makeDrone = (left: number, y: number, range: number, speed: number): Enemy => ({
+  ...foe,
+  kind: "drone",
+  x: left + range / 2,
+  y,
+  w: 30,
+  h: 30,
+  home: left,
+  range,
+  speed,
+  awake: true,
+});
+export const makeToast = (x: number, floor: number, speed: number): Enemy => ({
+  ...foe,
+  kind: "toast",
+  x,
+  y: floor - 38,
+  w: 30,
+  h: 38,
+  home: 0,
+  speed,
+});
+export const makeSaucer = (
+  x: number,
+  y: number,
+  swoop: { above: number; range: number; floor: number },
+  speed: number,
+): Enemy => ({
+  ...foe,
+  kind: "saucer",
+  x,
+  y,
+  w: 40,
+  h: 30,
+  home: swoop.above,
+  range: swoop.range,
+  floor: swoop.floor,
+  speed,
+});
+/** Patrols one cake, starting over `x`. */
+export const makeBoss = (deck: Platform, x: number, hp: number): Boss => ({
+  x,
+  y: deck.y - 420,
+  w: 116,
+  h: 84,
+  left: deck.x + 10,
+  right: deck.x + deck.w - 130,
+  floor: deck.y,
+  hp,
+  maxHp: hp,
+  clock: 0,
+  stun: 0,
+  guard: 0,
+  reload: 1,
+  awake: false,
+  alive: true,
+});
 
 export const isDeck = (p: Platform) => p.kind === "cake" || p.kind === "icing";
 
@@ -214,14 +338,23 @@ export interface Course {
   treats: Treat[];
   enemies: Enemy[];
   boss: Boss | null;
+  /** Signs that say "jump twice", just before a place that needs it. */
+  signs: { x: number; y: number }[];
   end: number;
 }
 
 /**
- * Builds a stage from the date alone. Every gap on the main path is within one plain jump;
- * jelly, high routes and recipe cards are optional.
+ * Builds a stage from the date and level alone. The main path takes plain jumps, except at the
+ * signs: there a high ledge or a wide gap needs a double jump, and nothing nearby gives a lift.
+ * Jelly, high routes and recipe cards are optional.
  */
-export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(day).id): Course {
+export function createCourse(
+  day: string,
+  stage = 1,
+  twist: TwistId = twistFor(day).id,
+  level: Level = "medium",
+): Course {
+  const rules = LEVELS[level];
   const random = mulberry32(daySeed(day) * 10 + stage);
   const plan = STAGES[stage - 1] ?? STAGES[0]!;
   const roll = (n: number) => Math.floor(random() * n);
@@ -243,28 +376,32 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
   };
   const treat = (kind: TreatKind, x: number, y: number) =>
     treats.push({ kind, x, y, taken: false });
-  const foe = { range: 0, floor: 0, dir: -1, vy: 0, awake: false, alive: true };
+  const signs: Course["signs"] = [];
   const drone = (left: number, range: number, y: number) =>
-    enemies.push({
-      ...foe,
-      kind: "drone",
-      x: left + range / 2,
-      y: y - 30,
-      w: 30,
-      h: 30,
-      home: left,
-      range,
-      speed: plan.droneSpeed,
-      awake: true,
-    });
+    enemies.push(makeDrone(left, y - 30, range, plan.droneSpeed * rules.speed));
+  // Carries the fraction over, so 0.6 of one enemy a cake becomes three on every five cakes.
+  const owed = { drones: 0.5, toast: 0.5, saucers: 0.5 };
+  const crew = (kind: keyof typeof owed, planned: number) => {
+    owed[kind] += planned * (kind === "drones" ? Math.min(1, rules.enemies) : rules.enemies);
+    const count = Math.floor(owed[kind]);
+    owed[kind] -= count;
+    return count;
+  };
 
   const last = plan.decks - 1;
-  const crossings = shuffle(
-    Array.from({ length: last - 1 }, (_, i) =>
-      i < plan.floats ? "float" : i < plan.floats + plan.bridges ? "crumbly" : "hop",
-    ),
-  );
   const climbs = [2, Math.round(last / 2), last - 2];
+  // What leads to each cake. A climb gives height, so none stands just before a double jump.
+  const crossings = new Map<number, "float" | "crumbly" | "ledge" | "chasm">();
+  const cakes = Array.from({ length: last - 1 }, (_, i) => i + 2);
+  shuffle(cakes.filter((i) => !climbs.includes(i - 1)))
+    .slice(0, rules.doubles)
+    .forEach((i, n) => crossings.set(i, n % 2 ? "chasm" : "ledge"));
+  shuffle(cakes.filter((i) => !crossings.has(i)))
+    .slice(0, plan.floats + plan.bridges)
+    .forEach((i, n) => crossings.set(i, n < plan.floats ? "float" : "crumbly"));
+  const needsDouble = (i: number) => ["ledge", "chasm"].includes(crossings.get(i) ?? "");
+  // Low gravity makes every jump higher and longer, so these grow with it.
+  const reach = twist === "floaty" ? 1 / FLOATY : 1;
   const ways = shuffle(["tower", "jelly", "lift"]);
   const plain = (from: number) => {
     let i = from;
@@ -280,9 +417,23 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
   let y = GROUND;
   for (let i = 0; i <= last; i++) {
     if (i > 0) {
-      const rise = RISES[roll(RISES.length)] ?? 0;
-      const crossing = i > 1 ? crossings[i - 2] : "hop";
-      if (crossing === "float") {
+      const usual = RISES[roll(RISES.length)] ?? 0;
+      const crossing = crossings.get(i);
+      const rise =
+        crossing === "ledge" ? Math.round(rules.ledge * reach) : crossing === "chasm" ? 0 : usual;
+      if (crossing === "ledge") {
+        for (const k of [1, 2]) treat("star", x + 10, y - 40 - (rise * k) / 2);
+        x += 40;
+      } else if (crossing === "chasm") {
+        const gap = Math.round(rules.chasm * reach);
+        for (const [across, up] of [
+          [0.22, 100],
+          [0.5, 165],
+          [0.78, 120],
+        ] as const)
+          treat("star", x + gap * across, y - up);
+        x += gap;
+      } else if (crossing === "float") {
         const drift = random() < 0.5 ? { x: 45 } : { y: 38 };
         add("float", x + 63, y - rise / 2, 110, drift);
         treat("star", x + 118, y - rise / 2 - 70);
@@ -294,7 +445,7 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
           treat("star", plank.x + 39, plank.y - 38);
         }
         x += 46 + planks * 124;
-      } else x += plan.gap + roll(20);
+      } else x += Math.round(plan.gap * rules.gap) + roll(20);
       y -= rise;
     }
     const w = i === 0 ? 620 : 300 + roll(110);
@@ -303,20 +454,20 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
     const right = x + w;
     for (let j = 0; j < 3; j++) treat("star", x + 110 + j * 55, y - 38);
 
+    if (needsDouble(i + 1)) signs.push({ x: right - 72, y });
     const climb = climbs.indexOf(i);
     if (climb >= 0) {
       const way = ways[climb];
       if (way === "tower") {
-        for (let k = 0; k < 5; k++)
+        for (let k = 0; k < 3; k++)
           add(
-            stage > 2 && k === 3 ? "crumbly" : "wafer",
+            stage > 2 && k === 1 ? "crumbly" : "wafer",
             x + (k % 2 ? 160 : 40),
             y - TIER * (k + 1),
             112,
           );
-        treat("star", x + 216, y - TIER * 2 - 34);
-        treat("star", x + 216, y - TIER * 4 - 34);
-        heights.push({ x: x + 215, y: y - TIER * 5 });
+        for (let k = 0; k < 3; k++) treat("star", x + (k % 2 ? 100 : 210), y - TIER * k - 110);
+        heights.push({ x: x + 215, y: y - TIER * 3 });
       } else if (way === "jelly") {
         add("jelly", x + 50, y - JELLY_H, 78);
         for (let k = 0; k < 3; k++) treat("star", x + 89, y - 130 - k * 60);
@@ -332,7 +483,10 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
     } else if (i > 0) {
       const prize = blossoms.includes(i) ? "blossom" : espressos.includes(i) ? "espresso" : null;
       const shape = prize ? 0 : roll(3);
-      if (shape === 1) {
+      if (needsDouble(i + 1)) {
+        // Kept flat: a ledge here would save the second jump.
+        if (prize) treat(prize, x + 70, y - 38);
+      } else if (shape === 1) {
         add("jelly", x + 22, y - JELLY_H, 78);
         for (let k = 0; k < 3; k++) treat("star", x + 61, y - 140 - k * 65);
       } else {
@@ -347,33 +501,24 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
     }
 
     if (i > 0) {
-      const { drones, toast, saucers } = plan.waves[(i - 1) % plan.waves.length]!;
-      if (drones) drone(right - 120, 80, y);
+      const planned = plan.waves[(i - 1) % plan.waves.length]!;
+      if (crew("drones", planned.drones)) drone(right - 120, 80, y);
+      const toast = crew("toast", planned.toast);
       for (let j = 0; j < toast; j++)
-        enemies.push({
-          ...foe,
-          kind: "toast",
-          x: right - 50 - j * 92 - roll(12),
-          y: y - 38,
-          w: 30,
-          h: 38,
-          home: 0,
-          speed: plan.toastSpeed,
-        });
-      for (let j = 0; j < saucers; j++)
-        enemies.push({
-          ...foe,
-          kind: "saucer",
-          x: right + j * 190 + roll(60),
-          y: y - 130,
-          w: 40,
-          h: 30,
-          // Every other saucer flies low enough to need a jump.
-          home: (i + j) % 2 ? 72 : 122,
-          range: (i + j) % 2 ? 18 : 34,
-          floor: y,
-          speed: plan.saucerSpeed,
-        });
+        enemies.push(makeToast(right - 50 - j * 70 - roll(12), y, plan.toastSpeed * rules.speed));
+      const saucers = crew("saucers", planned.saucers);
+      for (let j = 0; j < saucers; j++) {
+        // Every other saucer flies low enough to need a jump.
+        const low = (i + j) % 2 === 1;
+        enemies.push(
+          makeSaucer(
+            right + j * 190 + roll(60),
+            y - 130,
+            { above: low ? 72 : 122, range: low ? 18 : 34, floor: y },
+            plan.saucerSpeed * rules.speed,
+          ),
+        );
+      }
     }
     x += w;
   }
@@ -406,30 +551,14 @@ export function createCourse(day: string, stage = 1, twist: TwistId = twistFor(d
 
   let boss: Boss | null = null;
   if (stage === STAGES.length) {
-    x += plan.gap;
+    x += Math.round(plan.gap * rules.gap);
     const w = 800;
-    add(twist === "glaze" ? "icing" : "cake", x, y, w);
+    const arena = add(twist === "glaze" ? "icing" : "cake", x, y, w);
     add("wafer", x + 160, y - 100, 130);
     add("wafer", x + 470, y - 100, 130);
     treat("blossom", x + 62, y - 38);
-    boss = {
-      x: x + 420,
-      y: y - 420,
-      w: 116,
-      h: 84,
-      left: x + 10,
-      right: x + w - 130,
-      floor: y,
-      hp: 12,
-      maxHp: 12,
-      clock: 0,
-      stun: 0,
-      guard: 0,
-      reload: 1,
-      awake: false,
-      alive: true,
-    };
+    boss = makeBoss(arena, x + 420, rules.bossHp);
     x += w;
   }
-  return { platforms, treats, enemies, boss, end: x - 65 };
+  return { platforms, treats, enemies, boss, signs, end: x - 65 };
 }

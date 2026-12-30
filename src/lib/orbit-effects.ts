@@ -1,7 +1,8 @@
+import type { EnemyKind } from "./orbit-course";
 import { PLAYER_H, PLAYER_W, type Cue, type Game } from "./orbit-game";
 
 export interface Particle {
-  kind: "crumb" | "spark" | "streak" | "puff" | "flash" | "points";
+  kind: "crumb" | "spark" | "streak" | "puff" | "flash" | "points" | "beaten";
   x: number;
   y: number;
   vx: number;
@@ -11,6 +12,8 @@ export interface Particle {
   size: number;
   color: string;
   text?: string;
+  /** For "beaten": who tumbles off the screen. */
+  who?: EnemyKind | "boss";
 }
 
 /** How the scene looks between frames. It is read from the game and never written back to it. */
@@ -21,6 +24,8 @@ export interface Effects {
   jumping: number;
   hit: number;
   throwing: number;
+  /** 1 at the start of a double jump's somersault, falling to 0. */
+  flip: number;
   /** Ground covered while running, which picks the running frame. */
   stride: number;
   facing: 1 | -1;
@@ -36,7 +41,7 @@ const JAM = "#d8234f";
 
 /** Watches the game for landings, pickups, stomps and hits, and moves the particles they make. */
 export function createEffects() {
-  const rest = { landing: 0, jumping: 0, hit: 0, throwing: 0, stride: 0 };
+  const rest = { landing: 0, jumping: 0, hit: 0, throwing: 0, flip: 0, stride: 0 };
   const fx: Effects = { particles: [], ...rest, facing: 1 };
   let watched: Game | null = null;
   let last = snapshot(null);
@@ -105,8 +110,29 @@ export function createEffects() {
     }
   }
 
-  function show({ kind, x, y }: Cue) {
+  function tumble(who: EnemyKind | "boss", x: number, y: number) {
+    const life = who === "boss" ? 2.2 : 1.3;
+    const away = x < (watched?.x ?? 0) ? -1 : 1;
+    fx.particles.push({
+      kind: "beaten",
+      who,
+      x,
+      y,
+      vx: away * (60 + Math.random() * 70),
+      vy: who === "boss" ? -260 : -330,
+      life,
+      maxLife: life,
+      size: away * (who === "boss" ? 1.6 : 6),
+      color: GOLD,
+    });
+  }
+
+  function show({ kind, x, y, who }: Cue) {
     switch (kind) {
+      case "flip":
+        fx.flip = 1;
+        burst("puff", 8, x, y, "#d5fff0", 85, 0.35, 5);
+        return burst("streak", 6, x, y, MINT, 120, 0.25, 9);
       case "pastry":
         return starBurst(x, y, GOLD);
       case "espresso":
@@ -116,7 +142,8 @@ export function createEffects() {
         starBurst(x, y, GOLD);
         return burst("spark", 9, x, y, kind === "card" ? CREAM : "#ff9a3c", 210, 0.8, 8);
       case "stomp":
-        burst("puff", 9, x, y, BERRY, 75, 0.45, 9);
+        if (who && who !== "jam") tumble(who, x, y);
+        burst("puff", 7, x, y, who === "toast" ? SPONGE : BERRY, 75, 0.45, 8);
         return starBurst(x, y, GOLD);
       case "shoot":
         fx.throwing = 1;
@@ -141,6 +168,7 @@ export function createEffects() {
         return burst("crumb", 12, x, y - 20, "#c9ccd6", 190, 0.7, 3);
       case "bossDown":
         fx.hit = 0.5;
+        tumble("boss", x, y);
         for (const side of [-40, 0, 40]) {
           starBurst(x + side, y + side / 3, side ? GOLD : MINT);
           burst("puff", 10, x + side, y, BERRY, 130, 0.9, 16);
@@ -168,13 +196,33 @@ export function createEffects() {
         fx.jumping = Math.max(0, fx.jumping - dt * 5);
         fx.hit = Math.max(0, fx.hit - dt * 3);
         fx.throwing = Math.max(0, fx.throwing - dt * 6);
+        fx.flip = Math.max(0, fx.flip - dt * 2.7);
+        // Charging toast kicks up crumbs.
+        for (const e of g.enemies) {
+          if (e.kind !== "toast" || !e.alive || !e.awake || e.vy !== 0) continue;
+          if (Math.abs(e.x - g.x) > 620 || Math.random() > dt * 9) continue;
+          fx.particles.push({
+            kind: Math.random() < 0.4 ? "puff" : "crumb",
+            x: e.x + e.w,
+            y: e.y + e.h - 2,
+            vx: 30 + Math.random() * 50,
+            vy: -20 - Math.random() * 60,
+            life: 0.35,
+            maxLife: 0.35,
+            size: 2 + Math.random() * 1.4,
+            color: SPONGE,
+          });
+        }
         for (const p of fx.particles) {
           p.life -= dt;
           p.x += p.vx * dt;
           p.y += p.vy * dt;
-          const drag = Math.exp(-dt * (p.kind === "crumb" ? 1 : 4));
+          const drag = Math.exp(-dt * (p.kind === "beaten" ? 0 : p.kind === "crumb" ? 1 : 4));
           p.vx *= drag;
-          p.vy = p.vy * drag + (p.kind === "crumb" ? 420 : p.kind === "spark" ? 90 : 0) * dt;
+          p.vy =
+            p.vy * drag +
+            (p.kind === "beaten" ? 1000 : p.kind === "crumb" ? 420 : p.kind === "spark" ? 90 : 0) *
+              dt;
         }
 
         if (g.grounded && !last.grounded) {

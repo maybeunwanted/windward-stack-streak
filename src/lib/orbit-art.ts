@@ -2,14 +2,13 @@ import hills from "@/assets/orbit/candy_hills.webp.asset.json";
 import sky from "@/assets/orbit/candy_sky.webp.asset.json";
 import sprites from "@/assets/orbit/sprites.webp.asset.json";
 import props from "@/assets/orbit/orbit_props.webp.asset.json";
-import saucer from "@/assets/orbit/macaron_saucer.webp.asset.json";
-import toast from "@/assets/orbit/burnt_toast.webp.asset.json";
+import enemies from "@/assets/orbit/orbit_enemies.webp.asset.json";
 import type { LookId } from "./orbit-progress";
 
 /** Where a drawing sits in the sprite sheet, its size in world units, and its anchor point. */
 interface Frame {
   /** Left out for the first sheet. */
-  sheet?: "props";
+  sheet?: "props" | "enemies";
   sx: number;
   sy: number;
   sw: number;
@@ -31,7 +30,6 @@ export const FRAMES = {
   cakeLong: { sx: 2, sy: 1078, sw: 1878, sh: 235, w: 626.0, h: 78.2, ax: 0.0, ay: 16.7 },
   cheer: { sx: 1884, sy: 1078, sw: 140, sh: 231, w: 46.8, h: 77.1, ax: 26.3, ay: 76.5 },
   cup: { sx: 1363, sy: 1317, sw: 114, sh: 85, w: 38.0, h: 28.5, ax: 19.0, ay: 14.2 },
-  drone: { sx: 1097, sy: 1317, sw: 162, sh: 109, w: 54.0, h: 36.2, ax: 27.0, ay: 18.1 },
   fall: { sx: 768, sy: 1317, sw: 183, sh: 203, w: 61.2, h: 67.6, ax: 30.6, ay: 74.0 },
   heart: { sx: 1932, sy: 1317, sw: 72, sh: 59, w: 24.0, h: 19.8, ax: 12.0, ay: 9.9 },
   idle: { sx: 626, sy: 1317, sw: 138, sh: 224, w: 45.9, h: 74.7, ax: 25.4, ay: 74.1 },
@@ -43,13 +41,211 @@ export const FRAMES = {
   run3: { sx: 156, sy: 1317, sw: 147, sh: 227, w: 49.1, h: 75.5, ax: 29.0, ay: 75.0 },
   star: { sx: 1263, sy: 1317, sw: 96, sh: 91, w: 32.0, h: 30.5, ax: 16.0, ay: 15.2 },
   icing: { sheet: "props", sx: 2, sy: 2, sw: 1083, sh: 292, w: 361, h: 97.3, ax: 0, ay: 6 },
-  boss: { sheet: "props", sx: 2, sy: 298, sw: 528, sh: 434, w: 176, h: 144.7, ax: 89, ay: 33 },
   float: { sheet: "props", sx: 534, sy: 298, sw: 372, sh: 251, w: 124, h: 83.7, ax: 0, ay: 16 },
   crumbly: { sheet: "props", sx: 2, sy: 736, sw: 330, sh: 53, w: 110, h: 19, ax: 0, ay: 3 },
   jelly: { sheet: "props", sx: 336, sy: 736, sw: 240, sh: 149, w: 80, h: 41, ax: 40, ay: 40 },
   blossom: { sheet: "props", sx: 580, sy: 736, sw: 114, sh: 144, w: 38, h: 48, ax: 19, ay: 24 },
   card: { sheet: "props", sx: 698, sy: 736, sw: 103, sh: 126, w: 36, h: 44, ax: 18, ay: 22 },
   jam: { sheet: "props", sx: 805, sy: 736, sw: 98, sh: 102, w: 32.7, h: 34, ax: 15, ay: 17 },
+  // Enemies turn about their middle, except toast, which stands on its boots.
+  toastRun0: {
+    sheet: "enemies",
+    sx: 793,
+    sy: 452,
+    sw: 153,
+    sh: 169,
+    w: 51.0,
+    h: 56.3,
+    ax: 26.1,
+    ay: 56.2,
+  },
+  toastRun1: {
+    sheet: "enemies",
+    sx: 668,
+    sy: 452,
+    sw: 121,
+    sh: 179,
+    w: 40.3,
+    h: 59.7,
+    ax: 20.1,
+    ay: 59.8,
+  },
+  toastRun2: {
+    sheet: "enemies",
+    sx: 950,
+    sy: 452,
+    sw: 163,
+    sh: 155,
+    w: 54.3,
+    h: 51.7,
+    ax: 22.9,
+    ay: 51.8,
+  },
+  toastDuck: {
+    sheet: "enemies",
+    sx: 343,
+    sy: 790,
+    sw: 134,
+    sh: 126,
+    w: 44.7,
+    h: 42.0,
+    ax: 21.4,
+    ay: 41.9,
+  },
+  toastLeap: {
+    sheet: "enemies",
+    sx: 523,
+    sy: 452,
+    sw: 141,
+    sh: 180,
+    w: 47.0,
+    h: 60.0,
+    ax: 18.1,
+    ay: 59.9,
+  },
+  toastOut: {
+    sheet: "enemies",
+    sx: 1117,
+    sy: 452,
+    sw: 148,
+    sh: 136,
+    w: 49.3,
+    h: 45.3,
+    ax: 27.6,
+    ay: 45.2,
+  },
+  saucerFly: {
+    sheet: "enemies",
+    sx: 2,
+    sy: 790,
+    sw: 164,
+    sh: 128,
+    w: 54.7,
+    h: 42.7,
+    ax: 27.4,
+    ay: 21.3,
+  },
+  saucerDive: {
+    sheet: "enemies",
+    sx: 1269,
+    sy: 452,
+    sw: 166,
+    sh: 132,
+    w: 55.3,
+    h: 44.0,
+    ax: 27.7,
+    ay: 22.0,
+  },
+  saucerClimb: {
+    sheet: "enemies",
+    sx: 481,
+    sy: 790,
+    sw: 163,
+    sh: 124,
+    w: 54.3,
+    h: 41.3,
+    ax: 27.1,
+    ay: 20.7,
+  },
+  saucerOut: {
+    sheet: "enemies",
+    sx: 170,
+    sy: 790,
+    sw: 169,
+    sh: 127,
+    w: 56.3,
+    h: 42.3,
+    ax: 28.1,
+    ay: 21.2,
+  },
+  bossHover: {
+    sheet: "enemies",
+    sx: 536,
+    sy: 2,
+    sw: 527,
+    sh: 375,
+    w: 175.7,
+    h: 125.0,
+    ax: 90.6,
+    ay: 73.4,
+  },
+  bossWind: {
+    sheet: "enemies",
+    sx: 1067,
+    sy: 2,
+    sw: 531,
+    sh: 367,
+    w: 177.0,
+    h: 122.3,
+    ax: 89.8,
+    ay: 71.8,
+  },
+  bossRoar: {
+    sheet: "enemies",
+    sx: 2,
+    sy: 2,
+    sw: 530,
+    sh: 446,
+    w: 176.7,
+    h: 148.7,
+    ax: 93.8,
+    ay: 92.5,
+  },
+  bossHurt: {
+    sheet: "enemies",
+    sx: 2,
+    sy: 452,
+    sw: 517,
+    sh: 334,
+    w: 172.3,
+    h: 111.3,
+    ax: 95.5,
+    ay: 46.5,
+  },
+  droneIdle: {
+    sheet: "enemies",
+    sx: 992,
+    sy: 790,
+    sw: 172,
+    sh: 115,
+    w: 57.3,
+    h: 38.3,
+    ax: 29.4,
+    ay: 23.7,
+  },
+  droneBlink: {
+    sheet: "enemies",
+    sx: 648,
+    sy: 790,
+    sw: 164,
+    sh: 117,
+    w: 54.7,
+    h: 39.0,
+    ax: 25.2,
+    ay: 23.8,
+  },
+  droneAlert: {
+    sheet: "enemies",
+    sx: 816,
+    sy: 790,
+    sw: 172,
+    sh: 117,
+    w: 57.3,
+    h: 39.0,
+    ax: 28.8,
+    ay: 25.0,
+  },
+  droneOut: {
+    sheet: "enemies",
+    sx: 1168,
+    sy: 790,
+    sw: 163,
+    sh: 109,
+    w: 54.3,
+    h: 36.3,
+    ax: 24.8,
+    ay: 21.1,
+  },
   wafer: { sx: 1481, sy: 1317, sw: 447, sh: 81, w: 149.0, h: 26.9, ax: 0.0, ay: 3.9 },
 } satisfies Record<string, Frame>;
 
@@ -62,8 +258,7 @@ export interface OrbitArt {
   /** The first sheet with the chef in the chosen suit. */
   chef: HTMLImageElement | HTMLCanvasElement;
   props: HTMLImageElement;
-  toast: HTMLImageElement;
-  saucer: HTMLImageElement;
+  enemies: HTMLImageElement;
   /** Settles once every picture has loaded or failed; the game is playable either way. */
   ready: Promise<void>;
 }
@@ -83,8 +278,7 @@ export function loadOrbitArt(): OrbitArt {
     hills: load(hills.url),
     sprites: load(sprites.url),
     props: load(props.url),
-    toast: load(toast.url),
-    saucer: load(saucer.url),
+    enemies: load(enemies.url),
   };
   const loaded = Promise.allSettled(Object.values(images).map((image) => image.decode()));
   const limit = new Promise((resolve) => setTimeout(resolve, 8000));

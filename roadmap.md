@@ -29,3 +29,12 @@
 - [x] Ghost of your best run today
 - [x] Suits to unlock
 - [x] Tests, bot run through every stage, browser playthroughs both ways, README
+
+## Double jump, difficulties, enemies and stage builder
+- [ ] Double jump, with ledges and gaps that need it
+- [ ] Easy, medium and hard, each with its own top 20
+- [ ] Painted enemy poses, squash and stretch, wind-ups and knock-outs
+- [ ] PC stage builder: place and edit everything, test play, save worlds
+- [ ] AI drafts a stage for the chosen difficulty
+- [ ] Tests, browser playthroughs, README
+- Later, when asked: multiplayer

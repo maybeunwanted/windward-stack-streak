@@ -34,12 +34,17 @@ describe("Ghost baker", () => {
     expect(Math.abs(ghost.x - middle)).toBeLessThan(5);
     expect(ghostAt(recorder.finish(500), newGame("2026-12-30"))).toBeNull();
   });
+  it("keeps a ghost for each level", () => {
+    saveGhost({ day: "2026-12-29", score: 900, stages: [[1, 1]] }, "easy");
+    expect(readGhost("2026-12-29", "easy")?.score).toBe(900);
+    expect(readGhost("2026-12-29", "hard")).toBeNull();
+  });
   it("keeps the best run of the day and forgets it the next day", () => {
-    saveGhost({ day: "2026-12-29", score: 900, stages: [[1, 1]] });
-    saveGhost({ day: "2026-12-29", score: 400, stages: [[2, 2]] });
-    expect(readGhost("2026-12-29")?.score).toBe(900);
-    expect(readGhost("2026-12-30")).toBeNull();
-    saveGhost({ day: "2026-12-30", score: 100, stages: [[3, 3]] });
-    expect(readGhost("2026-12-30")?.score).toBe(100);
+    saveGhost({ day: "2026-12-29", score: 900, stages: [[1, 1]] }, "medium");
+    saveGhost({ day: "2026-12-29", score: 400, stages: [[2, 2]] }, "medium");
+    expect(readGhost("2026-12-29", "medium")?.score).toBe(900);
+    expect(readGhost("2026-12-30", "medium")).toBeNull();
+    saveGhost({ day: "2026-12-30", score: 100, stages: [[3, 3]] }, "medium");
+    expect(readGhost("2026-12-30", "medium")?.score).toBe(100);
   });
 });

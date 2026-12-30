@@ -1,6 +1,7 @@
 export type SoundName =
   | "start"
   | "jump"
+  | "flip"
   | "pastry"
   | "espresso"
   | "card"
@@ -24,6 +25,14 @@ const SOUNDS: Record<SoundName, { wave: OscillatorType; slide: number; notes: nu
     ],
   },
   jump: { wave: "sine", slide: 1.7, notes: [[330, 0, 0.13]] },
+  flip: {
+    wave: "sine",
+    slide: 1.9,
+    notes: [
+      [440, 0, 0.1],
+      [660, 0.05, 0.13],
+    ],
+  },
   pastry: {
     wave: "sine",
     slide: 1,

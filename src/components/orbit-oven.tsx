@@ -6,7 +6,16 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Hammer,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import sky from "@/assets/orbit/candy_sky.webp.asset.json";
 import blossom from "@/assets/orbit/sugar_blossom.webp.asset.json";
@@ -15,10 +24,18 @@ import heart from "@/assets/orbit/heart.webp.asset.json";
 import star from "@/assets/orbit/star_pastry.webp.asset.json";
 import { loadOrbitArt, wearSuit } from "@/lib/orbit-art";
 import { createOrbitPainter } from "@/lib/orbit-draw";
-import { CARDS_PER_STAGE, STAGES, twistFor } from "@/lib/orbit-course";
+import {
+  CARDS_PER_STAGE,
+  LEVELS,
+  STAGES,
+  twistFor,
+  type Course,
+  type Level,
+} from "@/lib/orbit-course";
 import {
   newGame,
   nextStage,
+  playCourse,
   stepGame,
   STAGE_SECONDS,
   type CueKind,
@@ -41,17 +58,30 @@ import { formatDay, utcDay } from "@/lib/daily";
 import { usePortraits } from "@/hooks/use-portraits";
 import { Leaderboard } from "./leaderboard";
 import { NamePrompt } from "./name-prompt";
+import { LevelPicker } from "./orbit-levels";
 import { PausePanel, ResultPanel, StagePanel } from "./orbit-panels";
 import { SuitPicker } from "./orbit-suits";
 import { readName, saveName } from "@/lib/player-name";
 import { cleanName, newRunId, postOrbitScore, DayClosedError } from "@/lib/scores";
+
+/** A world from the stage builder. It plays by the same rules, but never reaches a leaderboard. */
+export interface BuiltWorld {
+  name: string;
+  level: Level;
+  stages: { name: string; course: () => Course }[];
+  /** The stage to start on, from 1. */
+  from: number;
+  onExit: () => void;
+}
 
 interface Result {
   id: string;
   score: number;
   playDate: string;
   won: boolean;
+  level: Level;
   stage: number;
+  stages: number;
   collected: number;
   pastries: number;
   cards: number;
@@ -74,6 +104,7 @@ const KEYS: Record<string, keyof Input> = {
 /** What each happening sounds like, and how long a phone buzzes for it. */
 const FEEDBACK: Partial<Record<CueKind, [sound: SoundName, buzz: number]>> = {
   jump: ["jump", 0],
+  flip: ["flip", 8],
   pastry: ["pastry", 10],
   espresso: ["espresso", 25],
   blossom: ["espresso", 25],
@@ -96,8 +127,10 @@ function buzz(milliseconds: number) {
 
 const readHud = (g: Game) => ({
   stage: g.stage,
+  stages: g.stages,
   score: g.score,
   lives: g.lives,
+  maxLives: g.maxLives,
   time: Math.ceil(g.time),
   progress: Math.min(100, Math.round((g.distance / g.end) * 100)),
   event: g.eventTime > 0 ? g.event : "",
@@ -107,7 +140,7 @@ const readHud = (g: Game) => ({
   boss: g.boss?.awake && g.boss.alive ? Math.round((g.boss.hp / g.boss.maxHp) * 100) : null,
 });
 
-export function OrbitOven({ serverTime }: { serverTime: number }) {
+export function OrbitOven({ serverTime, world }: { serverTime: number; world?: BuiltWorld }) {
   const [offset] = useState(() => serverTime - Date.now());
   const today = useCallback(() => utcDay(Date.now() + offset), [offset]);
   const [day, setDay] = useState(() => utcDay(serverTime));
@@ -117,8 +150,10 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const [mode, setMode] = useState<"ready" | "play" | "cleared" | "result">("ready");
   const [hud, setHud] = useState<ReturnType<typeof readHud>>({
     stage: 1,
+    stages: STAGES.length,
     score: 0,
     lives: 3,
+    maxLives: 3,
     time: STAGE_SECONDS,
     progress: 0,
     event: "",
@@ -157,12 +192,36 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const mutateScore = send.mutate;
   const submit = useCallback(
     (run: Result, name: string) =>
-      mutateScore({ id: run.id, score: run.score, playDate: run.playDate, playerName: name }),
+      mutateScore({
+        id: run.id,
+        score: run.score,
+        playDate: run.playDate,
+        playerName: name,
+        level: run.level,
+      }),
     [mutateScore],
   );
   const finishRef = useRef<(g: Game) => void>(() => {});
   useEffect(() => {
     finishRef.current = (g) => {
+      const run = {
+        id: newRunId(),
+        score: g.score,
+        playDate: g.day,
+        won: g.status === "won",
+        level: g.level,
+        collected: g.collected,
+        stage: g.stage,
+        stages: g.stages,
+        pastries: g.pastries,
+        cards: g.cards,
+      };
+      setMode("result");
+      input.current = noInput();
+      if (world) {
+        setResult({ ...run, unlocked: [] });
+        return;
+      }
       const { progress: next, unlocked } = addRun(progressRef.current, {
         cards: g.cards,
         stage: g.stage,
@@ -170,26 +229,14 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       });
       keep(next);
       saveProgress(next);
-      if (recorder.current) saveGhost(recorder.current.finish(g.score));
-      const r = {
-        id: newRunId(),
-        score: g.score,
-        playDate: g.day,
-        won: g.status === "won",
-        collected: g.collected,
-        stage: g.stage,
-        pastries: g.pastries,
-        cards: g.cards,
-        unlocked,
-      };
+      if (recorder.current) saveGhost(recorder.current.finish(g.score), g.level);
+      const r = { ...run, unlocked };
       setResult(r);
-      setMode("result");
-      input.current = noInput();
       const name = readName();
       if (name === null) setAsking(true);
       else submit(r, name);
     };
-  }, [submit, keep]);
+  }, [submit, keep, world]);
   const play = useCallback(
     (name: SoundName) => {
       if (!muteRef.current) sound.play(name);
@@ -214,14 +261,28 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     setAsking(false);
     setResult(null);
     setShared(false);
+    if (world) {
+      const course = world.stages[world.from - 1]?.course();
+      if (!course) return;
+      const { level, stages, from } = world;
+      begin(
+        playCourse(course, { day: "", twist: null, level, stage: from, stages: stages.length }),
+      );
+      return;
+    }
     const d = today();
     setDay(d);
     recorder.current = createRecorder(d);
-    ghost.current = readGhost(d);
-    begin(newGame(d));
+    const { level } = progressRef.current;
+    ghost.current = readGhost(d, level);
+    begin(newGame(d, 1, twistFor(d).id, level));
   };
   /** Back to the start screen, to change suits. */
   const goHome = () => {
+    if (world) {
+      world.onExit();
+      return;
+    }
     if (asking && result) {
       saveName("");
       submit(result, "");
@@ -233,14 +294,39 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     setHud(readHud(newGame(day)));
     setMode("ready");
   };
-  const wear = (look: LookId) => {
-    const next = { ...progressRef.current, look };
+  const choose = (change: { look: LookId } | { level: Level }) => {
+    const next = { ...progressRef.current, ...change };
     keep(next);
     saveProgress(next);
   };
   const advance = () => {
-    if (game.current?.status === "cleared") begin(nextStage(game.current));
+    const g = game.current;
+    if (g?.status !== "cleared") return;
+    const built = world?.stages[g.stage];
+    begin(nextStage(g, built && { course: built.course(), name: built.name }));
   };
+  const comingUp = () => {
+    const built = world?.stages[hud.stage];
+    if (built)
+      return {
+        name: built.name,
+        brief: `Next up in ${world?.name}.`,
+        boss: built.course().boss !== null,
+      };
+    const stage = STAGES[hud.stage];
+    return {
+      name: stage?.name ?? "",
+      brief: stage?.brief ?? "",
+      boss: hud.stage + 1 === STAGES.length,
+    };
+  };
+  // A test from the builder skips the start screen.
+  const startRef = useRef(start);
+  startRef.current = start;
+  const testing = Boolean(world);
+  useEffect(() => {
+    if (testing && ready) startRef.current();
+  }, [testing, ready]);
   const togglePause = () => {
     pauseRef.current = !pauseRef.current;
     setPaused(pauseRef.current);
@@ -446,8 +532,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const share = async () => {
     if (!result) return;
     const text = result.won
-      ? `I finished all ${STAGES.length} stages of Orbit Oven with ${result.score} points! Can you beat that?`
-      : `I reached stage ${result.stage} of Orbit Oven with ${result.score} points! Can you get further?`;
+      ? `I finished all ${result.stages} stages of Orbit Oven on ${LEVELS[result.level].name.toLowerCase()} with ${result.score} points! Can you beat that?`
+      : `I reached stage ${result.stage} of Orbit Oven on ${LEVELS[result.level].name.toLowerCase()} with ${result.score} points! Can you get further?`;
     try {
       if (navigator.share)
         await navigator.share({ title: "Orbit Oven", text, url: location.origin });
@@ -497,11 +583,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             </h1>
           </div>
           <div className="orbit-daily">
-            Today's mission<span>{formatDay(day)}</span>
+            {world ? "Test play" : "Today's mission"}
+            <span>{world ? world.name : formatDay(day)}</span>
           </div>
         </header>
         <section
-          className={`orbit-stage ${mode === "ready" ? "orbit-ready" : ""}`}
+          className={`orbit-stage ${mode === "ready" && !world ? "orbit-ready" : ""}`}
           aria-label="Orbit Oven platformer"
         >
           <img
@@ -515,12 +602,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           <canvas
             ref={canvas}
             className="orbit-canvas"
-            aria-label="Space bakery game. Use arrow keys or A and D to move; Space, W or Up to jump; F, Z or Shift to shoot."
+            aria-label="Space bakery game. Use arrow keys or A and D to move; Space, W or Up to jump, and again in mid-air for a double jump; F, Z or Shift to shoot."
             data-testid="orbit-canvas"
           />
           <div className="orbit-hud">
             <div className="orbit-hearts" role="img" aria-label={`${hud.lives} hearts remaining`}>
-              {[0, 1, 2].map((i) => (
+              {Array.from({ length: hud.maxLives }, (_, i) => (
                 <img
                   key={i}
                   src={heart.url}
@@ -538,6 +625,11 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             <div className="orbit-time">
               {Math.floor(hud.time / 60)}:{String(hud.time % 60).padStart(2, "0")}
             </div>
+            {world ? (
+              <button className="orbit-icon" aria-label="Back to builder" onClick={world.onExit}>
+                <Hammer size={18} />
+              </button>
+            ) : null}
             <button
               className="orbit-icon"
               aria-label={muted ? "Turn sound on" : "Turn sound off"}
@@ -562,7 +654,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             <>
               <div className="orbit-progress">
                 <span>
-                  Stage {hud.stage}/{STAGES.length}
+                  Stage {hud.stage}/{hud.stages}
                 </span>
                 {hud.boss === null ? (
                   <div role="img" aria-label={`Delivery progress ${hud.progress}%`}>
@@ -594,7 +686,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               {hud.power > 0 ? <p className="orbit-power">Espresso boost · {hud.power}s</p> : null}
             </>
           ) : null}
-          {mode === "ready" ? (
+          {mode === "ready" && !world ? (
             <>
               <img
                 src={portraits.hello}
@@ -612,11 +704,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
                   <strong>Today's twist: {twist.name}</strong>
                   {twist.brief}
                 </p>
+                <LevelPicker level={progress.level} onPick={(level) => choose({ level })} />
                 <button className="orbit-primary" onClick={start} disabled={!ready}>
                   {ready ? "Let's bake off" : "Warming the oven"}
                   {ready ? <ArrowRight size={20} /> : null}
                 </button>
-                <SuitPicker progress={progress} onPick={wear} />
+                <SuitPicker progress={progress} onPick={(look) => choose({ look })} />
                 <p className="orbit-turn">Turn your phone sideways to see further ahead.</p>
               </div>
             </>
@@ -626,13 +719,16 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               stage={hud.stage}
               score={hud.score}
               lives={hud.lives}
+              maxLives={hud.maxLives}
               cards={hud.cards}
+              next={comingUp()}
               onNext={advance}
             />
           ) : null}
           {paused && mode === "play" ? (
             <PausePanel
               stage={hud.stage}
+              stages={hud.stages}
               score={hud.score}
               lives={hud.lives}
               progress={hud.progress}
@@ -644,6 +740,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
             <ResultPanel
               won={result.won}
               stage={result.stage}
+              stages={result.stages}
+              built={testing}
               score={result.score}
               collected={result.collected}
               pastries={result.pastries}
@@ -656,12 +754,14 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               onShare={() => void share()}
             >
               {asking ? <NamePrompt onAnswer={answer} /> : null}
-              <Leaderboard
-                game="orbit"
-                run={result}
-                sendState={sendState}
-                onRetry={() => submit(result, readName() ?? "")}
-              />
+              {world ? null : (
+                <Leaderboard
+                  level={result.level}
+                  run={result}
+                  sendState={sendState}
+                  onRetry={() => submit(result, readName() ?? "")}
+                />
+              )}
             </ResultPanel>
           ) : null}
         </section>
@@ -678,7 +778,10 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               </button>
             ))}
           </div>
-          <p>Arrow keys or A and D to move. Space to jump. F, Z or Shift to shoot.</p>
+          <p>
+            Arrow keys or A and D to move. Space to jump, twice for a double jump. F, Z or Shift to
+            shoot.
+          </p>
           <div className="orbit-move">
             <button
               aria-label={hud.armed ? "Shoot" : "Shoot. Find a sugar blossom first"}

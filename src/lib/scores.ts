@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import type { Level } from "@/lib/orbit-course";
 import { supabase } from "@/integrations/supabase/client";
 
 export const NAME_MAX = 12;
@@ -63,26 +64,35 @@ export const topScoresQuery = (playDate: string) =>
   });
 
 /** Separate competition: old stacking scores never enter the platformer's board. */
-export async function postOrbitScore({ id, playerName, score, playDate }: NewScore): Promise<void> {
+export async function postOrbitScore({
+  id,
+  playerName,
+  score,
+  playDate,
+  level,
+}: NewScore & { level: Level }): Promise<void> {
   const { error } = await supabase.from("orbit_scores").insert({
     id,
     player_name: cleanName(playerName),
     score,
     play_date: playDate,
+    level,
   });
   if (!error || error.code === "23505") return;
   if (error.code === "42501") throw new DayClosedError(error.message);
   throw new Error(error.message);
 }
 
-export const orbitScoresQuery = (playDate: string) =>
+/** Each level has its own top 20, because their points and enemies differ. */
+export const orbitScoresQuery = (playDate: string, level: Level) =>
   queryOptions({
-    queryKey: ["orbit-scores", playDate],
+    queryKey: ["orbit-scores", playDate, level],
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("orbit_scores")
         .select("id, player_name, score")
         .eq("play_date", playDate)
+        .eq("level", level)
         .order("score", { ascending: false })
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })

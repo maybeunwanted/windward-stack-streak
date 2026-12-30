@@ -451,6 +451,40 @@
 .orbit-intro > p:has(+ .orbit-twist) {
   margin-bottom: 14px;
 }
+.orbit-levels {
+  width: min(400px, 100%);
+  margin-bottom: 20px;
+}
+.orbit-levels > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid rgb(255 255 255 / 0.22);
+  border-radius: 18px;
+  background: rgb(48 20 98 / 0.84);
+}
+.orbit-levels button {
+  min-height: 44px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.orbit-levels button:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+.orbit-levels button[aria-pressed="true"] {
+  background:
+    linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.05) 46%, transparent 47%),
+    var(--orbit-gold);
+  color: var(--orbit-plum);
+}
+.orbit-levels p {
+  margin: 8px 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .orbit-suits {
   display: flex;
   align-items: center;
@@ -948,6 +982,12 @@
     padding: 8px 14px;
     font-size: 12px;
   }
+  .orbit-levels {
+    margin-bottom: 14px;
+  }
+  .orbit-levels p {
+    font-size: 12px;
+  }
   .orbit-suits {
     flex-direction: column;
     align-items: flex-start;
@@ -1190,7 +1230,20 @@
     font-size: 12px;
   }
   .orbit-intro > p:has(+ .orbit-twist) {
-    margin-bottom: 8px;
+    display: none;
+  }
+  .orbit-intro > .orbit-twist {
+    margin-top: 8px;
+  }
+  .orbit-levels {
+    margin-bottom: 10px;
+  }
+  .orbit-levels button {
+    min-height: 40px;
+  }
+  .orbit-levels p {
+    margin-top: 4px;
+    font-size: 12px;
   }
   .orbit-suits {
     margin-top: 8px;

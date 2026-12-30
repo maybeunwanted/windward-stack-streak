@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createCourse, GROUND, isDeck, STAGES, twistFor, type EnemyKind } from "./orbit-course";
+import {
+  createCourse,
+  GROUND,
+  isDeck,
+  LEVEL_IDS,
+  LEVELS,
+  STAGES,
+  twistFor,
+  type EnemyKind,
+} from "./orbit-course";
 import {
   deckAt,
   newGame as newDay,
@@ -30,14 +39,16 @@ describe("Orbit Oven rules", () => {
     expect(createCourse("2026-12-29")).toEqual(createCourse("2026-12-29"));
     expect(createCourse("2026-12-30")).not.toEqual(createCourse("2026-12-29"));
   });
-  it("keeps every gap and step on the main path within one plain jump", () => {
+  it("keeps the main path within one plain jump, except at the double jump signs", () => {
     for (let day = 1; day <= 31; day++) {
       for (let stage = 1; stage <= STAGES.length; stage++) {
-        const { platforms } = createCourse(`2026-12-${String(day).padStart(2, "0")}`, stage);
+        const date = `2026-12-${String(day).padStart(2, "0")}`;
+        const { platforms, signs } = createCourse(date, stage);
         const decks = platforms.filter(isDeck);
         for (let i = 1; i < decks.length; i++) {
           const from = decks[i - 1]!;
           const to = decks[i]!;
+          if (signs.some((s) => s.x > from.x && s.x < from.x + from.w)) continue;
           const stones = platforms.filter((p) => p.x >= from.x + from.w && p.x + p.w <= to.x);
           const path = [from, ...stones.filter((p) => Math.abs(p.homeY - to.y) < 90), to];
           for (let j = 1; j < path.length; j++) {
@@ -50,6 +61,78 @@ describe("Orbit Oven rules", () => {
         }
       }
     }
+  });
+  it("puts places on every main path that a double jump clears and one jump never does", () => {
+    for (const day of ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"])
+      for (const level of LEVEL_IDS)
+        for (let stage = 1; stage <= STAGES.length; stage++) {
+          const twist = twistFor(day).id;
+          const course = createCourse(day, stage, twist, level);
+          expect(course.signs).toHaveLength(LEVELS[level].doubles);
+          for (const sign of course.signs) {
+            /** Runs off the cake from near its edge; the second press comes after `wait` seconds. */
+            const clears = (before: number, wait: number | null) => {
+              const g = newDay(day, stage, twist, level);
+              g.enemies = [];
+              g.treats = [];
+              const from = deckAt(g, sign.x);
+              const to = g.decks[g.decks.indexOf(from) + 1]!;
+              g.x = from.x + from.w - 200;
+              g.y = from.y - PLAYER_H;
+              let left = -1;
+              for (let i = 0; i < 600 && g.lives === g.maxLives; i++) {
+                if (left < 0 && g.x >= from.x + from.w - before) left = i;
+                const since = left < 0 ? -1 : (i - left) / 120;
+                const again = wait !== null && since >= wait;
+                const jump = since >= 0 && (wait === null || since < wait - 0.02 || again);
+                stepGame(g, { ...idle, right: true, jump }, 1 / 120);
+                if (g.on === to) return true;
+              }
+              return false;
+            };
+            const spots = [0, 15, 40, 80];
+            expect(spots.some((s) => clears(s, null))).toBe(false);
+            expect(spots.some((s) => [0.35, 0.5].some((w) => clears(s, w)))).toBe(true);
+          }
+        }
+  });
+  it("gives one extra jump in mid-air, and another only after landing", () => {
+    const g = newGame("2026-12-29");
+    const press = () => {
+      stepGame(g, idle, 1 / 120);
+      stepGame(g, { ...idle, jump: true }, 1 / 120);
+      return g.vy < -500;
+    };
+    expect(press()).toBe(true);
+    const held = { ...idle, jump: true };
+    run(g, held, 0.4);
+    expect(press()).toBe(true);
+    run(g, held, 0.3);
+    expect(press()).toBe(false);
+    run(g, idle, 1.5);
+    expect(g.grounded).toBe(true);
+    expect(press()).toBe(true);
+  });
+  it("sends more and faster enemies on each harder level, with fewer hearts", () => {
+    for (let stage = 1; stage <= STAGES.length; stage++) {
+      const [easy, medium, hard] = LEVEL_IDS.map((l) =>
+        newDay("2026-12-29", stage, "bouncy", l),
+      ) as [Game, Game, Game];
+      expect(easy.enemies.length).toBeLessThan(medium.enemies.length);
+      expect(medium.enemies.length).toBeLessThan(hard.enemies.length);
+      expect(easy.enemies[0]!.speed).toBeLessThan(medium.enemies[0]!.speed);
+      expect(medium.enemies[0]!.speed).toBeLessThan(hard.enemies[0]!.speed);
+      expect([easy.lives, medium.lives, hard.lives]).toEqual([4, 3, 2]);
+    }
+  });
+  it("gives half points on easy and double points on hard", () => {
+    const pastry = (level: "easy" | "hard") => {
+      const g = newDay("2026-12-29", 1, "bouncy", level);
+      g.x = g.treats[0]!.x - 15;
+      stepGame(g, idle, 1 / 120);
+      return g.score;
+    };
+    expect([pastry("easy"), pastry("hard")]).toEqual([50, 200]);
   });
   it("ends a run when the 180-second timer expires", () => {
     const g = newGame("2026-12-29");
@@ -108,6 +191,7 @@ describe("Orbit Oven rules", () => {
   it("gives an espresso eight seconds of power and 200 points", () => {
     const g = newGame("2026-12-29");
     const t = g.treats.find((t) => t.kind === "espresso")!;
+    g.treats = [t];
     g.x = t.x - 15;
     g.y = t.y - 22;
     stepGame(g, idle, 1 / 120);
@@ -261,8 +345,10 @@ describe("Orbit Oven rules", () => {
     run(g, idle, 3);
     expect(g.status).toBe("won");
   });
-  it("puts more enemies in every stage than in the one before", () => {
-    const counts = STAGES.map((_, i) => createCourse("2026-12-29", i + 1).enemies.length);
+  it.each(LEVEL_IDS)("puts more enemies in every %s stage than in the one before", (level) => {
+    const counts = STAGES.map(
+      (_, i) => createCourse("2026-12-29", i + 1, "bouncy", level).enemies.length,
+    );
     for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThan(counts[i - 1]!);
   });
   it.each<EnemyKind>(["toast", "saucer"])("sends %s at the chef once the chef is near", (kind) => {

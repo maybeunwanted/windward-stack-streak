@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, Play, RotateCcw, Share2, Shirt } from "lucide-react";
+import { ArrowRight, Hammer, Play, RotateCcw, Share2, Shirt } from "lucide-react";
 
 import heart from "@/assets/orbit/heart.webp.asset.json";
 import card from "@/assets/orbit/recipe_card.webp.asset.json";
@@ -7,8 +7,8 @@ import rocket from "@/assets/orbit/rocket.webp.asset.json";
 import saucer from "@/assets/orbit/macaron_saucer.webp.asset.json";
 import star from "@/assets/orbit/star_pastry.webp.asset.json";
 import toast from "@/assets/orbit/burnt_toast.webp.asset.json";
-import boss from "@/assets/orbit/toastmaster.webp.asset.json";
-import { CARDS_PER_STAGE, STAGES } from "@/lib/orbit-course";
+import bossArt from "@/assets/orbit/toastmaster.webp.asset.json";
+import { CARDS_PER_STAGE } from "@/lib/orbit-course";
 
 function Tally({ icon, children }: { icon: string; children: ReactNode }) {
   return (
@@ -24,18 +24,21 @@ export function StagePanel({
   stage,
   score,
   lives,
+  maxLives,
   cards,
+  next,
   onNext,
 }: {
   /** The stage just finished. */
   stage: number;
   score: number;
   lives: number;
+  maxLives: number;
   /** Recipe cards found in the stage just finished. */
   cards: number;
+  next: { name: string; brief: string; boss: boolean };
   onNext: () => void;
 }) {
-  const next = STAGES[stage];
   return (
     <div className="orbit-overlay">
       <div
@@ -48,8 +51,8 @@ export function StagePanel({
       >
         <div className="orbit-finale">
           <span className="orbit-rays" aria-hidden="true" />
-          {stage + 1 === STAGES.length ? (
-            <img src={boss.url} alt="" width={486} height={400} className="orbit-next-toast" />
+          {next.boss ? (
+            <img src={bossArt.url} alt="" width={486} height={400} className="orbit-next-toast" />
           ) : (
             <>
               <img src={toast.url} alt="" width={276} height={333} className="orbit-next-toast" />
@@ -68,16 +71,18 @@ export function StagePanel({
         <h2>Stage {stage} delivered!</h2>
         <ul className="orbit-tally" aria-label="Mission so far">
           <Tally icon={star.url}>{score.toLocaleString("en")} points</Tally>
-          <Tally icon={heart.url}>{lives < 3 ? `${lives + 1} hearts, one back` : "3 hearts"}</Tally>
+          <Tally icon={heart.url}>
+            {lives < maxLives ? `${lives + 1} hearts, one back` : `${lives} hearts`}
+          </Tally>
           <Tally icon={card.url}>
             {cards} of {CARDS_PER_STAGE} recipe cards
           </Tally>
         </ul>
         <p className="orbit-next-brief">
           <strong>
-            Stage {stage + 1}: {next?.name}
+            Stage {stage + 1}: {next.name}
           </strong>
-          {next?.brief}
+          {next.brief}
         </p>
         <button className="orbit-primary" onClick={onNext}>
           Start stage {stage + 1}
@@ -90,6 +95,7 @@ export function StagePanel({
 
 export function PausePanel({
   stage,
+  stages,
   score,
   lives,
   progress,
@@ -97,6 +103,7 @@ export function PausePanel({
   onResume,
 }: {
   stage: number;
+  stages: number;
   score: number;
   lives: number;
   progress: number;
@@ -109,7 +116,7 @@ export function PausePanel({
         <img src={portrait} alt="" width={384} height={640} className="orbit-pause-chef" />
         <h2>Taking a breather</h2>
         <p>
-          Stage {stage} of {STAGES.length} is paused.
+          Stage {stage} of {stages} is paused.
         </p>
         <button className="orbit-primary" onClick={onResume}>
           <Play size={20} fill="currentColor" />
@@ -128,6 +135,7 @@ export function PausePanel({
 export function ResultPanel({
   won,
   stage,
+  stages,
   score,
   collected,
   pastries,
@@ -135,6 +143,7 @@ export function ResultPanel({
   unlocked,
   portrait,
   shared,
+  built = false,
   onReplay,
   onHome,
   onShare,
@@ -142,6 +151,7 @@ export function ResultPanel({
 }: {
   won: boolean;
   stage: number;
+  stages: number;
   score: number;
   collected: number;
   pastries: number;
@@ -150,6 +160,8 @@ export function ResultPanel({
   unlocked: string[];
   portrait: string;
   shared: boolean;
+  /** A test of a world from the stage builder, which has no suits and nothing to share. */
+  built?: boolean;
   onReplay: () => void;
   onHome: () => void;
   onShare: () => void;
@@ -182,10 +194,12 @@ export function ResultPanel({
             {collected} of {pastries} pastries
           </Tally>
           <Tally icon={rocket.url}>
-            Stage {stage} of {STAGES.length}
+            Stage {stage} of {stages}
           </Tally>
           <Tally icon={card.url}>
-            {cards} of {STAGES.length * CARDS_PER_STAGE} recipe cards
+            {built
+              ? `${cards} recipe cards`
+              : `${cards} of ${stages * CARDS_PER_STAGE} recipe cards`}
           </Tally>
         </ul>
         {unlocked.length > 0 ? (
@@ -196,14 +210,23 @@ export function ResultPanel({
             <RotateCcw size={18} />
             Bake again
           </button>
-          <button className="orbit-secondary" onClick={onShare}>
-            <Share2 size={18} />
-            {shared ? "Score copied" : "Share score"}
-          </button>
-          <button className="orbit-quiet" onClick={onHome}>
-            <Shirt size={16} />
-            Change suit
-          </button>
+          {built ? (
+            <button className="orbit-secondary" onClick={onHome}>
+              <Hammer size={18} />
+              Back to builder
+            </button>
+          ) : (
+            <>
+              <button className="orbit-secondary" onClick={onShare}>
+                <Share2 size={18} />
+                {shared ? "Score copied" : "Share score"}
+              </button>
+              <button className="orbit-quiet" onClick={onHome}>
+                <Shirt size={16} />
+                Change suit or difficulty
+              </button>
+            </>
+          )}
         </div>
         {children}
       </div>

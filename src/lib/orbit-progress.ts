@@ -1,3 +1,4 @@
+import { LEVEL_IDS, type Level } from "./orbit-course";
 import type { Ghost } from "./orbit-ghost";
 
 /** Suits are for fun: they never change how the game plays. */
@@ -12,12 +13,20 @@ export type LookId = (typeof LOOKS)[number]["id"];
 /** Kept on this device only, like the player's name. */
 export interface Progress {
   look: LookId;
+  /** The difficulty chosen last. */
+  level: Level;
   /** Recipe cards found over all runs. */
   cards: number;
   bestStage: number;
   beatBoss: boolean;
 }
-export const FRESH: Progress = { look: "mint", cards: 0, bestStage: 1, beatBoss: false };
+export const FRESH: Progress = {
+  look: "mint",
+  level: "medium",
+  cards: 0,
+  bestStage: 1,
+  beatBoss: false,
+};
 
 export function isUnlocked(p: Progress, look: LookId): boolean {
   switch (look) {
@@ -75,16 +84,19 @@ function write(key: string, value: unknown) {
 export function readProgress(): Progress {
   const saved = read(PROGRESS_KEY);
   const progress: Progress = { ...FRESH, ...(saved && typeof saved === "object" ? saved : {}) };
+  if (!LEVEL_IDS.includes(progress.level)) progress.level = "medium";
   return isUnlocked(progress, progress.look) ? progress : { ...progress, look: "mint" };
 }
 export const saveProgress = (progress: Progress) => write(PROGRESS_KEY, progress);
 
-export function readGhost(day: string): Ghost | null {
-  const saved = read(GHOST_KEY) as Ghost | null;
+/** Each level has its own course, so each keeps its own ghost. */
+const ghostKey = (level: Level) => (level === "medium" ? GHOST_KEY : `${GHOST_KEY}-${level}`);
+export function readGhost(day: string, level: Level): Ghost | null {
+  const saved = read(ghostKey(level)) as Ghost | null;
   return saved?.day === day && Array.isArray(saved.stages) ? saved : null;
 }
 /** Keeps the better of two runs from the same day. */
-export function saveGhost(run: Ghost) {
-  const best = readGhost(run.day);
-  if (!best || run.score > best.score) write(GHOST_KEY, run);
+export function saveGhost(run: Ghost, level: Level) {
+  const best = readGhost(run.day, level);
+  if (!best || run.score > best.score) write(ghostKey(level), run);
 }

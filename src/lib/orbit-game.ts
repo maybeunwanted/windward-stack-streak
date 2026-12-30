@@ -1,14 +1,17 @@
 import {
   CARDS_PER_STAGE,
   createCourse,
+  FLOATY,
   GROUND,
   isDeck,
+  LEVELS,
   STAGES,
   twistFor,
   type Boss,
   type Course,
   type Enemy,
   type EnemyKind,
+  type Level,
   type Platform,
   type TwistId,
 } from "./orbit-course";
@@ -25,6 +28,8 @@ export const COMBO_CAP = 5;
 const WAKE = 540;
 const GRAVITY = 1400;
 const JUMP = -570;
+/** The second jump, in mid-air. */
+const AIR_JUMP = -540;
 const SPRING = -900;
 /** Seconds a crumbly wafer holds, then the seconds until it is back. */
 export const CRUMBLE = 0.75;
@@ -51,6 +56,7 @@ export interface Ember {
 /** Things that just happened, for sounds and effects. Whoever shows the game empties the list. */
 export type CueKind =
   | "jump"
+  | "flip"
   | "pastry"
   | "espresso"
   | "blossom"
@@ -68,12 +74,18 @@ export interface Cue {
   kind: CueKind;
   x: number;
   y: number;
+  /** Who was defeated. */
+  who?: EnemyKind;
 }
 export interface Game extends Course {
+  /** Empty in a world made in the stage builder, which has no twist either. */
   day: string;
-  twist: TwistId;
+  twist: TwistId | null;
+  level: Level;
   /** 1 for the first stage. */
   stage: number;
+  /** How many stages the mission has. */
+  stages: number;
   decks: Platform[];
   embers: Ember[];
   x: number;
@@ -86,6 +98,8 @@ export interface Game extends Course {
   on: Platform | null;
   /** Thrown up by jelly, so letting go of Jump doesn't cut the flight short. */
   sprung: boolean;
+  /** The second jump is still there to use. */
+  airJump: boolean;
   coyote: number;
   buffer: number;
   jumpHeld: boolean;
@@ -99,6 +113,7 @@ export interface Game extends Course {
   /** Defeats since the chef last stood on something. */
   combo: number;
   lives: number;
+  maxLives: number;
   time: number;
   power: number;
   /** Carrying the Sugar Spark. */
@@ -114,12 +129,12 @@ export interface Game extends Course {
   cues: Cue[];
 }
 
-export function newGame(day: string, stage = 1, twist: TwistId = twistFor(day).id): Game {
-  const course = createCourse(day, stage, twist);
+type Mission = Pick<Game, "day" | "twist" | "level" | "stage" | "stages">;
+/** Starts a stage on any course: the day's own, or one from the stage builder. */
+export function playCourse(course: Course, mission: Mission): Game {
+  const lives = LEVELS[mission.level].hearts;
   return {
-    day,
-    stage,
-    twist,
+    ...mission,
     ...course,
     decks: course.platforms.filter(isDeck),
     embers: [],
@@ -131,6 +146,7 @@ export function newGame(day: string, stage = 1, twist: TwistId = twistFor(day).i
     grounded: true,
     on: null,
     sprung: false,
+    airJump: true,
     coyote: 0.1,
     buffer: 0,
     jumpHeld: false,
@@ -140,10 +156,11 @@ export function newGame(day: string, stage = 1, twist: TwistId = twistFor(day).i
     stageCards: 0,
     cards: 0,
     combo: 0,
-    lives: 3,
+    lives,
+    maxLives: lives,
     time: STAGE_SECONDS,
     power: 0,
-    armed: twist === "sparks",
+    armed: mission.twist === "sparks",
     reload: 0,
     invincible: 0,
     checkpoint: { x: 55, y: GROUND },
@@ -154,21 +171,48 @@ export function newGame(day: string, stage = 1, twist: TwistId = twistFor(day).i
     cues: [],
   };
 }
-/** Starts the next stage with the points so far and one heart back, up to three. */
-export function nextStage(g: Game): Game {
-  const next = newGame(g.day, g.stage + 1, g.twist);
+export function newGame(
+  day: string,
+  stage = 1,
+  twist: TwistId = twistFor(day).id,
+  level: Level = "medium",
+): Game {
+  const course = createCourse(day, stage, twist, level);
+  return playCourse(course, { day, twist, level, stage, stages: STAGES.length });
+}
+/**
+ * Starts the next stage with the points so far and one heart back, up to the level's full set.
+ * A world from the stage builder passes its next course; otherwise the day decides.
+ */
+export function nextStage(g: Game, built?: { course: Course; name: string }): Game {
+  const stage = g.stage + 1;
+  const next = built
+    ? playCourse(built.course, {
+        day: g.day,
+        twist: g.twist,
+        level: g.level,
+        stage,
+        stages: g.stages,
+      })
+    : newGame(g.day, stage, g.twist ?? undefined, g.level);
   next.score = g.score;
   next.collected = g.collected;
   next.cards = g.cards;
   next.pastries += g.pastries;
-  next.lives = Math.min(3, g.lives + 1);
+  next.lives = Math.min(next.maxLives, g.lives + 1);
   next.armed ||= g.armed;
-  next.event = STAGES[g.stage]?.name ?? "";
+  next.event = built?.name ?? STAGES[g.stage]?.name ?? "";
   return next;
 }
 function announce(g: Game, text: string) {
   g.event = text;
   g.eventTime = 1.8;
+}
+/** Adds points at the level's rate, and says how many. */
+function award(g: Game, points: number) {
+  const earned = Math.round(points * LEVELS[g.level].points);
+  g.score += earned;
+  return earned;
 }
 const cue = (g: Game, kind: CueKind, x: number, y: number) => g.cues.push({ kind, x, y });
 
@@ -257,13 +301,13 @@ const DEFEATS: Record<EnemyKind, string> = {
 };
 function defeat(g: Game, e: Enemy) {
   e.alive = false;
-  cue(g, "stomp", e.x + e.w / 2, e.y + e.h / 2);
+  g.cues.push({ kind: "stomp", x: e.x + e.w / 2, y: e.y + e.h / 2, who: e.kind });
   // Jam is endless, so it earns nothing.
   if (e.kind === "jam") return;
   g.combo++;
   const times = Math.min(COMBO_CAP, g.combo);
-  g.score += 150 * times;
-  announce(g, times > 1 ? `Combo x${times}! +${150 * times}` : `+150 · ${DEFEATS[e.kind]}`);
+  const earned = award(g, 150 * times);
+  announce(g, times > 1 ? `Combo x${times}! +${earned}` : `+${earned} · ${DEFEATS[e.kind]}`);
 }
 
 function loseHeart(g: Game, why: string) {
@@ -295,6 +339,7 @@ function fall(g: Game) {
   g.vx = 0;
   g.vy = 0;
   g.sprung = false;
+  g.airJump = true;
   loseHeart(g, "Back on deck. Keep going!");
 }
 
@@ -308,9 +353,9 @@ function hitBoss(g: Game, b: Boss, damage: number) {
   }
   b.alive = false;
   for (const e of g.enemies) if (e.kind === "jam") e.alive = false;
-  g.score += 3000;
+  const earned = award(g, 3000);
   cue(g, "bossDown", x, y);
-  announce(g, "+3000 · Toastmaster toasted! Board the rocket");
+  announce(g, `+${earned} · Toastmaster toasted! Board the rocket`);
 }
 /** Hovers after the chef dropping jam, stops for a moment as a warning, then swoops low. */
 export const BOSS_ROUND = { hover: 3.8, warn: 0.7, low: 2.3 };
@@ -330,11 +375,11 @@ function moveBoss(g: Game, b: Boss, dt: number) {
   if (moment < hover) {
     const aim = g.x + PLAYER_W / 2 - b.w / 2 + Math.sin(b.clock * 1.3) * 130;
     const target = Math.max(b.left, Math.min(b.right, aim));
-    const pace = (angry ? 230 : 175) * dt;
+    const pace = (angry ? 230 : 175) * LEVELS[g.level].speed * dt;
     b.x += Math.max(-pace, Math.min(pace, target - b.x));
     b.reload -= dt;
     if (b.reload <= 0) {
-      b.reload = angry ? 0.8 : 1.15;
+      b.reload = (angry ? 0.8 : 1.15) / LEVELS[g.level].speed;
       g.enemies.push({
         kind: "jam",
         x: b.x + b.w / 2 - 12,
@@ -377,6 +422,7 @@ function meetBoss(g: Game, b: Boss, prevBottom: number) {
     b.stun = 1.3;
     g.vy = -540;
     g.sprung = true;
+    g.airJump = true;
     hitBoss(g, b, 3);
   } else touch(g, b.x + b.w / 2);
 }
@@ -423,13 +469,13 @@ function takeTreats(g: Game) {
     switch (t.kind) {
       case "espresso":
         g.power = 8;
-        g.score += 200;
+        award(g, 200);
         cue(g, "espresso", t.x, t.y);
         announce(g, "Espresso boost! 8 seconds of invincibility");
         break;
       case "blossom":
         g.armed = true;
-        g.score += 200;
+        award(g, 200);
         cue(g, "blossom", t.x, t.y);
         announce(g, "Sugar Spark! Tap the flower or press F");
         break;
@@ -437,20 +483,19 @@ function takeTreats(g: Game) {
         g.stageCards++;
         g.cards++;
         const full = g.stageCards === CARDS_PER_STAGE;
-        g.score += full ? 1500 : 500;
+        const earned = award(g, full ? 1500 : 500);
         cue(g, "card", t.x, t.y);
         announce(
           g,
           full
-            ? "+1500 · Full recipe!"
-            : `+500 · Recipe card ${g.stageCards} of ${CARDS_PER_STAGE}`,
+            ? `+${earned} · Full recipe!`
+            : `+${earned} · Recipe card ${g.stageCards} of ${CARDS_PER_STAGE}`,
         );
         break;
       }
       case "star": {
-        const points = g.twist === "pastries" ? 200 : 100;
+        const points = award(g, g.twist === "pastries" ? 200 : 100);
         g.collected++;
-        g.score += points;
         cue(g, "pastry", t.x, t.y);
         announce(g, `+${points} · Sweet catch!`);
       }
@@ -478,7 +523,8 @@ export function stepGame(g: Game, input: Input, dt: number) {
     g.y += g.on.dy;
   }
 
-  if (input.jump && !g.jumpHeld) g.buffer = 0.14;
+  const pressed = input.jump && !g.jumpHeld;
+  if (pressed) g.buffer = 0.14;
   else g.buffer = Math.max(0, g.buffer - dt);
   g.jumpHeld = input.jump;
   g.coyote = g.grounded ? 0.1 : Math.max(0, g.coyote - dt);
@@ -489,6 +535,13 @@ export function stepGame(g: Game, input: Input, dt: number) {
     g.on = null;
     g.coyote = 0;
     g.buffer = 0;
+  } else if (pressed && g.airJump && g.vy > AIR_JUMP) {
+    // One more push off thin air, until the chef lands or bounces off something.
+    g.vy = AIR_JUMP;
+    g.airJump = false;
+    g.sprung = false;
+    g.buffer = 0;
+    cue(g, "flip", g.x + PLAYER_W / 2, g.y + PLAYER_H);
   }
   if (g.vy >= 0) g.sprung = false;
   if (!input.jump && !g.sprung && g.vy < -250) g.vy = -250;
@@ -503,7 +556,7 @@ export function stepGame(g: Game, input: Input, dt: number) {
 
   const prevBottom = g.y + PLAYER_H;
   const rode = g.on;
-  g.vy = Math.min(850, g.vy + GRAVITY * (g.twist === "floaty" ? 0.72 : 1) * dt);
+  g.vy = Math.min(850, g.vy + GRAVITY * (g.twist === "floaty" ? FLOATY : 1) * dt);
   g.y += g.vy * dt;
   g.grounded = false;
   g.on = null;
@@ -518,6 +571,7 @@ export function stepGame(g: Game, input: Input, dt: number) {
     )
       continue;
     g.y = p.y - PLAYER_H;
+    g.airJump = true;
     if (p.kind === "jelly") {
       g.vy = SPRING * (g.twist === "bouncy" ? 1.25 : 1);
       g.sprung = true;
@@ -549,6 +603,7 @@ export function stepGame(g: Game, input: Input, dt: number) {
       if (g.power > 0 || (g.vy > 0 && prevBottom <= e.y + 14)) {
         defeat(g, e);
         g.vy = -360;
+        g.airJump = true;
       } else touch(g, e.x + e.w / 2);
     }
   }
@@ -569,8 +624,36 @@ export function stepGame(g: Game, input: Input, dt: number) {
       if (g.eventTime === 0) announce(g, "Beat the Toastmaster first!");
       return;
     }
-    g.status = g.stage < STAGES.length ? "cleared" : "won";
-    g.score += 1000 + Math.floor(g.time) * 10;
+    g.status = g.stage < g.stages ? "cleared" : "won";
+    award(g, 1000 + Math.floor(g.time) * 10);
     announce(g, g.status === "won" ? "Delivery complete!" : `Stage ${g.stage} delivered!`);
   }
+}
+
+/**
+ * Whether the chef can get from one platform to another with one jump or two, leaving a little
+ * to spare. Moving cakes count at their nearest.
+ */
+export function canReach(from: Platform, to: Platform, jumps: 1 | 2): boolean {
+  const gap =
+    Math.max(to.homeX - from.homeX - from.w, from.homeX - to.homeX - to.w, 0) -
+    from.driftX -
+    to.driftX;
+  const rise = from.homeY - from.driftY - to.homeY - to.driftY;
+  const push = from.kind === "jelly" ? SPRING : JUMP;
+  const lift = (speed: number) => (speed * speed) / (2 * GRAVITY);
+  /** Seconds from the top of a jump down to the target, or null when the top is too low. */
+  const drop = (top: number) => (top < rise + 6 ? null : Math.sqrt((2 * (top - rise)) / GRAVITY));
+  let air = 0;
+  const first = drop(lift(push));
+  if (first !== null) air = -push / GRAVITY + first;
+  if (jumps === 2)
+    for (let t = 0.1; t < 1.4; t += 0.05) {
+      const height = -push * t - (GRAVITY * t * t) / 2;
+      if (height < -90) break;
+      const second = drop(height + lift(AIR_JUMP));
+      if (second !== null) air = Math.max(air, t - AIR_JUMP / GRAVITY + second);
+    }
+  // The chef can stand with one foot over each edge, and takes a moment to pick up speed.
+  return air > 0 && gap <= air * 245 * 0.95 + PLAYER_W * 0.6;
 }

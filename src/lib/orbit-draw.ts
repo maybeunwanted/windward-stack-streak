@@ -33,6 +33,8 @@ export interface OrbitView {
   cues: Cue[];
   /** The player's best run today, at this moment of the stage. */
   ghost: { x: number; y: number; vx: number; vy: number } | null;
+  /** The stage builder looks where it likes: the world's top left corner, and pixels per unit. */
+  free?: { x: number; y: number; scale: number };
 }
 
 const TAU = Math.PI * 2;
@@ -60,7 +62,6 @@ const MOODS = [
 const PLAIN: Partial<Record<SpriteName, string>> = {
   star: GOLD,
   cup: "#fff4dc",
-  drone: "#f0609a",
   rocket: "#fff4dc",
   wafer: "#dda66b",
   cakeLong: "#e8a552",
@@ -73,7 +74,10 @@ const PLAIN: Partial<Record<SpriteName, string>> = {
   jelly: "#d8234f",
   blossom: "#ffb52e",
   card: GOLD,
-  boss: "#e23a72",
+  droneIdle: "#f0609a",
+  toastRun0: "#8a4a22",
+  saucerFly: "#4fc4b4",
+  bossHover: "#e23a72",
   jam: "#c4163f",
 };
 const TREATS = { star: "star", espresso: "cup", blossom: "blossom", card: "card" } as const;
@@ -119,7 +123,7 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
 
   const sprite = (name: SpriteName, x: number, y: number, width?: number) => {
     const f = FRAMES[name];
-    const sheet = "sheet" in f ? art.props : art.sprites;
+    const sheet = "sheet" in f ? art[f.sheet] : art.sprites;
     if (isLoaded(sheet)) {
       const w = width ?? f.w;
       c.drawImage(sheet, f.sx, f.sy, f.sw, f.sh, x - f.ax, y - f.ay, w, f.h);
@@ -135,7 +139,7 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
   /** A long cake repeats its middle, mirrored each time so the edges meet, and keeps its ends. */
   function slab(name: SpriteName, x: number, y: number, width: number) {
     const f = FRAMES[name];
-    const sheet = "sheet" in f ? art.props : art.sprites;
+    const sheet = "sheet" in f ? art[f.sheet] : art.sprites;
     if (width < f.w * 1.45 || !isLoaded(sheet)) return sprite(name, x, y, width);
     const end = 60;
     const k = f.sw / f.w;
@@ -269,87 +273,274 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     c.globalAlpha = 1;
   }
 
-  function drone(x: number, y: number, seed: number, view: OrbitView) {
-    const bob = Math.sin(view.clock * 4 + seed) * 1.8;
-    const cx = x + 15;
-    const cy = y + 10 + bob;
-    light(mintGlow, cx, cy + 19, 15, 0.55);
+  /** A jet of fire from a nozzle, pointing along `angle`, never the same length twice. */
+  function flame(x: number, y: number, angle: number, size: number, view: OrbitView, seed: number) {
+    const flicker = view.still
+      ? 0
+      : Math.sin(view.clock * 31 + seed) * 0.16 + Math.sin(view.clock * 53 + seed * 3) * 0.12;
+    const length = size * (1.5 + flicker);
+    light(warmGlow, x, y, size * 1.7, 0.7);
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    for (const [scale, color] of [
+      [1, "#ff6a2b"],
+      [0.68, "#ffb03a"],
+      [0.38, "#fff0b0"],
+    ] as const) {
+      const w = size * 0.42 * scale;
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(0, -w);
+      c.quadraticCurveTo(length * scale * 0.55, -w * 1.5, length * scale, 0);
+      c.quadraticCurveTo(length * scale * 0.55, w * 1.5, 0, w);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  /** How each enemy moved since the last frame, for landings and leaning into turns. */
+  const motion = new WeakMap<Enemy | Boss, { x: number; vy: number; land: number; lean: number }>();
+  function moved(e: Enemy | Boss, vy: number, view: OrbitView) {
+    const m = motion.get(e) ?? { x: e.x, vy, land: 0, lean: 0 };
+    motion.set(e, m);
+    if (view.dt > 0) {
+      const pace = (e.x - m.x) / view.dt;
+      m.lean += (Math.max(-1, Math.min(1, pace / 160)) - m.lean) * Math.min(1, view.dt * 6);
+      m.land = m.vy > 120 && vy <= 0 ? 1 : Math.max(0, m.land - view.dt * 5);
+      m.x = e.x;
+      m.vy = vy;
+    }
+    if (view.still) m.land = m.lean = 0;
+    return m;
+  }
+
+  function drone(g: Game, e: Enemy, seed: number, view: OrbitView) {
+    const { lean } = moved(e, 0, view);
+    const cx = e.x + 15;
+    const cy = e.y + 13 + Math.sin(view.clock * 4 + seed) * 2.2;
+    const away = Math.hypot(g.x + 15 - cx, g.y + 22 - cy);
+    const alert = !view.chefHidden && away < 185;
+    const blink = (view.clock + seed * 0.7) % 2.8 < 0.13;
+    const buzz = alert && !view.still ? Math.sin(view.clock * 60) * 0.9 : 0;
+    light(alert ? warmGlow : mintGlow, cx, cy + 17, alert ? 21 : 15, 0.6);
+    c.save();
+    c.translate(cx + buzz, cy);
+    c.rotate(lean * 0.3);
+    // It looks where it is going, or at the chef when alarmed.
+    c.scale((alert ? g.x < e.x : e.dir < 0) ? 1 : -1, 1);
+    const lift = alert ? -15 : 0;
     for (const side of [-1, 1]) {
-      const hub = cx + side * 22.5;
+      const hub = side * 23;
       c.strokeStyle = PLUM;
       c.lineWidth = 2.4;
       c.beginPath();
-      c.moveTo(hub, cy + 3);
-      c.lineTo(hub, cy - 4);
+      c.moveTo(hub, 4 + lift);
+      c.lineTo(hub, -5 + lift);
       c.stroke();
       c.globalAlpha = 0.35;
       c.fillStyle = "#d5fff0";
       c.beginPath();
-      c.ellipse(hub, cy - 4, 12, 2.6, 0, 0, TAU);
+      c.ellipse(hub, -5 + lift, 12, 2.6, 0, 0, TAU);
       c.fill();
       c.globalAlpha = 1;
-      const blade = view.still ? 11 : 11 * Math.cos(view.clock * 34 + side);
+      const blade = view.still ? 11 : 11 * Math.cos(view.clock * (alert ? 52 : 34) + side);
       c.strokeStyle = "#d5fff0";
       c.lineCap = "round";
       c.beginPath();
-      c.moveTo(hub - blade, cy - 4);
-      c.lineTo(hub + blade, cy - 4);
+      c.moveTo(hub - blade, -5 + lift);
+      c.lineTo(hub + blade, -5 + lift);
       c.stroke();
     }
-    sprite("drone", cx, cy);
-  }
-
-  function charger(e: Enemy, seed: number, view: OrbitView) {
-    if (e.kind === "jam") {
-      c.save();
-      c.translate(e.x + e.w / 2, e.y + e.h / 2);
-      c.rotate(e.vy * 0.0012 * e.dir);
-      sprite("jam", 0, 0);
-      c.restore();
-      return;
-    }
-    const image = e.kind === "toast" ? art.toast : art.saucer;
-    const toast = e.kind === "toast";
-    const x = e.x + e.w / 2;
-    const w = toast ? 46 : 66;
-    const h = toast ? 55.5 : 41.8;
-    const beat = e.awake ? Math.sin(view.clock * (toast ? 17 : 5) + seed) : 0;
-    c.save();
-    if (toast) {
-      // Pivoting on its boots, it stomps from foot to foot.
-      c.translate(x, e.y + e.h + 3 - Math.abs(beat) * 3);
-      c.rotate(beat * 0.1);
-    } else {
-      light(warmGlow, x + 32, e.y + 18, 20 + beat * 3, 0.7);
-      c.translate(x + 7, e.y + e.h + 5);
-      c.rotate(beat * 0.05);
-    }
-    if (isLoaded(image)) c.drawImage(image, -w / 2, -h, w, h);
-    else {
-      c.fillStyle = toast ? "#8a4a22" : "#4fc4b4";
-      c.beginPath();
-      c.roundRect(-e.w / 2, -e.h, e.w, e.h, 9);
-      c.fill();
-    }
+    sprite(alert ? "droneAlert" : blink ? "droneBlink" : "droneIdle", 0, 0);
     c.restore();
   }
 
-  function toastmaster(b: Boss, view: OrbitView) {
+  function shadow(g: Game, x: number, feet: number, wide: number) {
+    const floor = deckAt(g, x);
+    if (x < floor.x || x > floor.x + floor.w || floor.y < feet - 6) return;
+    const near = Math.max(0, 1 - (floor.y - feet) / 170);
+    c.globalAlpha = 0.08 + near * 0.22;
+    c.fillStyle = PLUM;
+    c.beginPath();
+    c.ellipse(x, floor.y + 2, wide * (0.5 + near * 0.5), 1.8 + near * 1.6, 0, 0, TAU);
+    c.fill();
+    c.globalAlpha = 1;
+  }
+
+  function toast(g: Game, e: Enemy, seed: number, view: OrbitView) {
+    const { land } = moved(e, e.vy, view);
+    const x = e.x + e.w / 2;
+    const feet = e.y + e.h;
+    const under = deckAt(g, x);
+    const airborne = e.vy !== 0;
+    // It gathers itself just before the edge, where the rules make it leap.
+    const gathering = e.awake && !airborne && e.x - under.x < 30 && e.x > under.x;
+    const idle = Math.sin(view.clock * 3.2 + seed);
+    const step = Math.floor(e.x / 21);
+    const pose: SpriteName = !e.awake
+      ? idle > 0.55
+        ? "toastDuck"
+        : "toastRun1"
+      : airborne
+        ? "toastLeap"
+        : gathering || land > 0.45
+          ? "toastDuck"
+          : ((["toastRun0", "toastRun1", "toastRun2", "toastRun1"] as const)[
+              ((step % 4) + 4) % 4
+            ] ?? "toastRun0");
+    const stretch = view.still
+      ? 0
+      : airborne
+        ? Math.min(0.14, Math.abs(e.vy) * 0.00026)
+        : -land * 0.16 - (gathering ? 0.1 : 0) + (e.awake ? 0 : idle * 0.025);
+    const hop =
+      view.still || airborne || !e.awake ? 0 : Math.abs(Math.sin((e.x / 42) * Math.PI)) * 3;
+    shadow(g, x, feet, 19);
+    c.save();
+    c.translate(x, feet + 3 - hop);
+    // Leans into the charge, noses up in a leap and down again as it drops.
+    c.rotate(airborne ? Math.max(-0.26, Math.min(0.15, -e.vy * 0.0004)) : e.awake ? -0.07 : 0);
+    c.scale(1 - stretch * 0.7, 1 + stretch);
+    sprite(pose, 0, 0);
+    c.restore();
+  }
+
+  function saucer(g: Game, e: Enemy, seed: number, view: OrbitView) {
+    moved(e, 0, view);
+    const x = e.x + e.w / 2;
+    const y = e.y + e.h / 2 - 2;
+    const ahead = e.x - g.x;
+    const near = e.awake && !view.chefHidden && ahead > -20 && ahead < 210;
+    // The rules swing it along a wave, so its nose follows the slope.
+    const slope = e.awake ? -Math.cos(e.x / 62) : Math.sin(view.clock * 1.6 + seed) * 0.2;
+    const pose = near || slope > 0.45 ? "saucerDive" : slope < -0.45 ? "saucerClimb" : "saucerFly";
+    const [fx, fy, angle] =
+      pose === "saucerDive"
+        ? [25, -3, -0.35]
+        : pose === "saucerClimb"
+          ? [24, 13, 0.36]
+          : [26, 6, 0.06];
+    shadow(g, x, e.y + e.h, 22);
+    c.save();
+    c.translate(x, y + (near && !view.still ? Math.sin(view.clock * 46) * 0.8 : 0));
+    c.rotate(slope * -0.06);
+    flame(fx, fy, angle, near ? 16 : e.awake ? 12 : 7, view, seed);
+    sprite(pose, 0, 0);
+    c.restore();
+  }
+
+  function jam(e: Enemy, view: OrbitView) {
+    const fall = view.still ? 0 : Math.min(0.22, Math.abs(e.vy) * 0.0007);
+    c.save();
+    c.translate(e.x + e.w / 2, e.y + e.h / 2);
+    c.rotate(e.vy * 0.0012 * e.dir);
+    c.scale(1 - fall * 0.6, 1 + fall + Math.sin(view.clock * 13 + e.speed) * 0.04);
+    sprite("jam", 0, 0);
+    c.restore();
+  }
+
+  function enemy(g: Game, e: Enemy, seed: number, view: OrbitView) {
+    switch (e.kind) {
+      case "drone":
+        return drone(g, e, seed, view);
+      case "toast":
+        return toast(g, e, seed, view);
+      case "saucer":
+        return saucer(g, e, seed, view);
+      case "jam":
+        return jam(e, view);
+    }
+  }
+
+  function toastmaster(g: Game, b: Boss, view: OrbitView) {
+    const { lean } = moved(b, 0, view);
     const x = b.x + b.w / 2;
     const { hover, warn, low } = BOSS_ROUND;
     const moment = b.clock % (hover + warn + low);
     const warning = b.awake && moment > hover && moment < hover + warn;
-    const shake = view.still ? 0 : warning ? Math.sin(view.clock * 70) * 3 : 0;
-    const flash = b.stun > 0 || b.guard > 0;
-    light(warmGlow, x, b.y + b.h + 12, 46 + Math.sin(view.clock * 21) * 5, 0.8);
-    if (warning) light(goldGlow, x, b.y + b.h / 2, 120, 0.6);
+    const attack = b.awake && moment >= hover + warn;
+    const hurt = b.stun > 0 || b.guard > 0;
+    // 0 to 1 over the wind-up: it sinks into itself and shakes harder and harder.
+    const tension = warning ? (moment - hover) / warn : 0;
+    const beat = view.still ? 0 : 1;
+    const shake = Math.sin(view.clock * 70) * tension * 4 * beat;
+    const pose = hurt ? "bossHurt" : warning ? "bossWind" : attack ? "bossRoar" : "bossHover";
+    const squash = beat * (tension * 0.12 - (attack && !hurt ? 0.05 : 0));
+    shadow(g, x, b.y + b.h, 62);
+    if (warning) light(goldGlow, x, b.y + b.h / 2, 90 + tension * 55, 0.4 + tension * 0.4);
+    if (attack && !hurt) light(warmGlow, x, b.y + b.h / 2, 125, 0.75);
     c.save();
-    c.translate(x + shake, b.y + b.h / 2 + Math.sin(view.clock * 3) * 3);
-    c.rotate(Math.sin(view.clock * (b.stun > 0 ? 24 : 2.2)) * (b.stun > 0 ? 0.13 : 0.04));
-    c.translate(0, -b.h / 2);
-    if (flash && Math.floor(view.clock * 16) % 2 === 0) c.globalAlpha = 0.55;
-    sprite("boss", 0, 0);
+    c.translate(x + shake, b.y + b.h / 2 + Math.sin(view.clock * 3) * 4 * beat);
+    c.rotate((b.stun > 0 ? Math.sin(view.clock * 22) * 0.14 : lean * 0.16) * beat);
+    c.scale(1 + squash * 0.7, 1 - squash);
+    const thrust = warning ? 13 : attack ? 24 : 19;
+    if (b.stun === 0)
+      [
+        [-33, 33],
+        [-3, 43],
+        [26, 38],
+      ].forEach(([fx = 0, fy = 0], i) =>
+        flame(fx, fy, Math.PI / 2 - lean * 0.4, thrust, view, i * 2),
+      );
+    if (hurt && b.stun === 0 && Math.floor(view.clock * 16) % 2 === 0) c.globalAlpha = 0.6;
+    sprite(pose, 0, 0);
+    // The painted blades stand still, so a blur spins over them.
+    if (!view.still) {
+      const spin = Math.abs(Math.sin(view.clock * (b.stun > 0 ? 9 : 27)));
+      c.fillStyle = "#ffd9e8";
+      for (const [px, py] of [
+        [-68, 0],
+        [75, 12],
+      ] as const) {
+        c.globalAlpha = 0.16 + spin * 0.2;
+        c.beginPath();
+        c.ellipse(px, py, 5 + spin * 11, 27, 0.05, 0, TAU);
+        c.fill();
+      }
+    }
     c.restore();
+    c.globalAlpha = 1;
+    if (b.stun > 0)
+      for (let i = 0; i < 3; i++) {
+        const angle = view.clock * 5 + (i * TAU) / 3;
+        tracePastryStar(c, x + Math.cos(angle) * 52, b.y - 22 + Math.sin(angle) * 10, 7, angle);
+        c.fillStyle = GOLD;
+        c.strokeStyle = PLUM;
+        c.lineWidth = 2;
+        c.stroke();
+        c.fill();
+      }
+  }
+
+  /** A little board before a place that one jump can't clear. */
+  function jumpSign(x: number, y: number, view: OrbitView) {
+    const nod = view.still ? 0 : Math.sin(view.clock * 3) * 2.5;
+    c.strokeStyle = PLUM;
+    c.lineWidth = 2.5;
+    c.fillStyle = "#c98a4b";
+    c.beginPath();
+    c.roundRect(x - 3.5, y - 34, 7, 36, 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#fff4dc";
+    c.beginPath();
+    c.roundRect(x - 22, y - 78, 44, 47, 9);
+    c.fill();
+    c.stroke();
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.lineWidth = 5.5;
+    [0, 1].forEach((i) => {
+      const top = y - 66 + i * 14 - nod * (1 - i * 0.4);
+      c.strokeStyle = i ? "#c22c6b" : "#2aa88a";
+      c.beginPath();
+      c.moveTo(x - 10, top + 9);
+      c.lineTo(x, top);
+      c.lineTo(x + 10, top + 9);
+      c.stroke();
+    });
   }
 
   function sparks(g: Game, view: OrbitView) {
@@ -499,6 +690,13 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       ? 0
       : fx.jumping * 0.12 + (g.grounded ? 0 : Math.abs(g.vy) * 0.00009) - fx.landing * 0.17;
     c.save();
+    if (fx.flip > 0 && !g.grounded) {
+      // A somersault about the middle of the body.
+      const turn = 1 - fx.flip;
+      c.translate(x, feet - 34);
+      c.rotate(fx.facing * TAU * turn * (2 - turn));
+      c.translate(-x, 34 - feet);
+    }
     c.translate(x, feet + 1);
     c.rotate(fx.throwing * fx.facing * 0.16);
     c.rotate(g.grounded ? 0 : fx.facing * Math.max(-0.1, Math.min(0.1, g.vy * 0.00018)));
@@ -549,6 +747,23 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
         c.arc(p.x, p.y, p.size * (1.5 - left * 0.7), 0, TAU);
         c.fill();
         break;
+      case "beaten": {
+        const out = {
+          drone: "droneOut",
+          toast: "toastOut",
+          saucer: "saucerOut",
+          boss: "bossHurt",
+          jam: "jam",
+        } as const;
+        c.globalAlpha = Math.min(1, left * 3);
+        c.save();
+        c.translate(p.x, p.y);
+        c.rotate((p.maxLife - p.life) * p.size);
+        // Toast stands on its boots, so it is moved to turn about its middle.
+        sprite(out[p.who ?? "jam"], 0, p.who === "toast" ? 23 : 0);
+        c.restore();
+        break;
+      }
       case "crumb":
         c.beginPath();
         c.arc(p.x, p.y, p.size, 0, TAU);
@@ -583,17 +798,21 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     const { width, height, zoom, pan, still } = view;
     effects.update(g, view.dt, still, view.cues);
     const fx = effects.fx;
-    const scale = Math.min(height / (view.low ? LOW_HEIGHT : WORLD_H), width / MIN_SPAN);
+    const { free } = view;
+    const scale =
+      free?.scale ?? Math.min(height / (view.low ? LOW_HEIGHT : WORLD_H), width / MIN_SPAN);
     const span = width / scale / zoom;
     const cameraEnd = Math.max(0, g.end - span + 140);
-    const camera = Math.max(0, Math.min(cameraEnd, g.x - span * (span < 700 ? 0.2 : 0.3)));
-    const altitude = Math.max(0, lookUp(g, height / scale, view.dt));
+    const camera =
+      free?.x ?? Math.max(0, Math.min(cameraEnd, g.x - span * (span < 700 ? 0.2 : 0.3)));
+    const altitude = Math.max(0, free ? -free.y : lookUp(g, height / scale, view.dt));
+    if (free) top = free.y;
     const shake = Math.sin(view.clock * 75) * fx.hit * fx.hit * 7 * scale;
 
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingQuality = "high";
     c.clearRect(0, 0, width, height);
-    backdrop(view, g.stage, camera, cameraEnd, scale, altitude);
+    backdrop(view, g.stage, Math.max(0, Math.min(camera, cameraEnd)), cameraEnd, scale, altitude);
 
     c.save();
     c.translate(pan.x + shake, pan.y);
@@ -610,6 +829,7 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       const cake = isDeck(p) ? cakes++ : 0;
       if (visible(p.x, p.x + p.w)) platform(p, cake, g.stage, view);
     }
+    for (const sign of g.signs) if (visible(sign.x, sign.x)) jumpSign(sign.x, sign.y, view);
     if (visible(g.end - 60, g.end + 130)) rocket(g, view);
 
     for (const t of g.treats) {
@@ -628,13 +848,11 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       c.restore();
     }
     g.enemies.forEach((e, i) => {
-      if (!e.alive || !visible(e.x, e.x + e.w)) return;
-      if (e.kind === "drone") drone(e.x, e.y, i, view);
-      else charger(e, i, view);
+      if (e.alive && visible(e.x, e.x + e.w)) enemy(g, e, i, view);
     });
 
     if (g.boss?.alive && visible(g.boss.x - 40, g.boss.x + g.boss.w + 40))
-      toastmaster(g.boss, view);
+      toastmaster(g, g.boss, view);
     sparks(g, view);
     if (view.ghost) ghostBaker(view.ghost, view);
     if (!view.chefHidden) {
