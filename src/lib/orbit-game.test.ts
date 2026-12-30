@@ -123,6 +123,14 @@ describe("Orbit Oven rules", () => {
     expect(g.lives).toBe(0);
     expect(g.status).toBe("over");
   });
+  it("brings the chef back at least 100 short of the edge after running off a cake", () => {
+    const g = newGame("2026-12-29");
+    const deck = g.decks[0]!;
+    standOn(g, deck);
+    for (let i = 0; i < 600 && g.lives === 3; i++) stepGame(g, { ...idle, right: true }, 1 / 120);
+    expect(g.lives).toBe(2);
+    expect(g.x + PLAYER_W).toBeLessThanOrEqual(deck.x + deck.w - 100);
+  });
   it("throws a spark that defeats an enemy ahead, only once a blossom is picked up", () => {
     const g = newGame("2026-12-29");
     const blossom = g.treats.find((t) => t.kind === "blossom")!;
