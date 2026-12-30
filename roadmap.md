@@ -17,3 +17,15 @@
 - [x] Enemies that charge and fly at the player, in growing groups
 - [x] Full-screen landscape layout on phones; stage fits the window on laptops and tablets
 - [x] Tests, bot run through every stage, browser playthroughs both ways, README
+
+## Weapon, height, terrain and long-term fun
+- [x] Sugar Spark weapon with a Shoot button and keys
+- [x] Courses that climb, high routes, camera that follows the chef up
+- [x] Berry jelly, crumbling wafers, slippery icing, moving cakes
+- [x] Daily kitchen twist
+- [x] Three recipe cards per stage
+- [x] Combo multiplier
+- [x] Stage 5 boss
+- [x] Ghost of your best run today
+- [x] Suits to unlock
+- [x] Tests, bot run through every stage, browser playthroughs both ways, README

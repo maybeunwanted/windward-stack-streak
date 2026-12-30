@@ -1,26 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import sky from "@/assets/orbit/candy_sky.webp.asset.json";
-import hello from "@/assets/orbit/chef_hello.webp.asset.json";
+import blossom from "@/assets/orbit/sugar_blossom.webp.asset.json";
+import card from "@/assets/orbit/recipe_card.webp.asset.json";
 import heart from "@/assets/orbit/heart.webp.asset.json";
 import star from "@/assets/orbit/star_pastry.webp.asset.json";
-import { loadOrbitArt } from "@/lib/orbit-art";
+import { loadOrbitArt, wearSuit } from "@/lib/orbit-art";
 import { createOrbitPainter } from "@/lib/orbit-draw";
+import { CARDS_PER_STAGE, STAGES, twistFor } from "@/lib/orbit-course";
 import {
   newGame,
   nextStage,
   stepGame,
-  STAGES,
   STAGE_SECONDS,
+  type CueKind,
   type Game,
   type Input,
 } from "@/lib/orbit-game";
+import { createRecorder, ghostAt, type Ghost } from "@/lib/orbit-ghost";
+import {
+  addRun,
+  readGhost,
+  readProgress,
+  saveGhost,
+  saveProgress,
+  FRESH,
+  type LookId,
+  type Progress,
+} from "@/lib/orbit-progress";
 import { createOrbitSound, type SoundName } from "@/lib/orbit-sound";
 import { formatDay, utcDay } from "@/lib/daily";
+import { usePortraits } from "@/hooks/use-portraits";
 import { Leaderboard } from "./leaderboard";
 import { NamePrompt } from "./name-prompt";
 import { PausePanel, ResultPanel, StagePanel } from "./orbit-panels";
+import { SuitPicker } from "./orbit-suits";
 import { readName, saveName } from "@/lib/player-name";
 import { cleanName, newRunId, postOrbitScore, DayClosedError } from "@/lib/scores";
 
@@ -32,8 +54,39 @@ interface Result {
   stage: number;
   collected: number;
   pastries: number;
-  lives: number;
+  cards: number;
+  unlocked: string[];
 }
+
+const noInput = (): Input => ({ left: false, right: false, jump: false, shoot: false });
+const KEYS: Record<string, keyof Input> = {
+  arrowleft: "left",
+  a: "left",
+  arrowright: "right",
+  d: "right",
+  arrowup: "jump",
+  w: "jump",
+  " ": "jump",
+  f: "shoot",
+  z: "shoot",
+  shift: "shoot",
+};
+/** What each happening sounds like, and how long a phone buzzes for it. */
+const FEEDBACK: Partial<Record<CueKind, [sound: SoundName, buzz: number]>> = {
+  jump: ["jump", 0],
+  pastry: ["pastry", 10],
+  espresso: ["espresso", 25],
+  blossom: ["espresso", 25],
+  card: ["card", 30],
+  stomp: ["stomp", 25],
+  shoot: ["shoot", 0],
+  spring: ["spring", 10],
+  crumble: ["crumble", 0],
+  hurt: ["hurt", 50],
+  disarmed: ["hurt", 50],
+  bossHit: ["bossHit", 30],
+  bossDown: ["won", 60],
+};
 
 /** A light buzz on phones that support it. */
 function buzz(milliseconds: number) {
@@ -49,6 +102,9 @@ const readHud = (g: Game) => ({
   progress: Math.min(100, Math.round((g.distance / g.end) * 100)),
   event: g.eventTime > 0 ? g.event : "",
   power: Math.ceil(g.power),
+  armed: g.armed,
+  cards: g.stageCards,
+  boss: g.boss?.awake && g.boss.alive ? Math.round((g.boss.hp / g.boss.maxHp) * 100) : null,
 });
 
 export function OrbitOven({ serverTime }: { serverTime: number }) {
@@ -57,9 +113,9 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const [day, setDay] = useState(() => utcDay(serverTime));
   const canvas = useRef<HTMLCanvasElement>(null),
     game = useRef<Game | null>(null);
-  const input = useRef<Input>({ left: false, right: false, jump: false });
+  const input = useRef<Input>(noInput());
   const [mode, setMode] = useState<"ready" | "play" | "cleared" | "result">("ready");
-  const [hud, setHud] = useState({
+  const [hud, setHud] = useState<ReturnType<typeof readHud>>({
     stage: 1,
     score: 0,
     lives: 3,
@@ -67,7 +123,22 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     progress: 0,
     event: "",
     power: 0,
+    armed: false,
+    cards: 0,
+    boss: null,
   });
+  const twist = twistFor(day);
+  // Fresh until the page has loaded: the server can't know what this device has unlocked.
+  const [progress, setProgress] = useState(FRESH);
+  const progressRef = useRef(progress);
+  const keep = useCallback((next: Progress) => {
+    progressRef.current = next;
+    setProgress(next);
+  }, []);
+  useEffect(() => keep(readProgress()), [keep]);
+  const portraits = usePortraits(progress.look);
+  const recorder = useRef<ReturnType<typeof createRecorder> | null>(null);
+  const ghost = useRef<Ghost | null>(null);
   const [paused, setPaused] = useState(false),
     pauseRef = useRef(false);
   const [muted, setMuted] = useState(false),
@@ -92,6 +163,14 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const finishRef = useRef<(g: Game) => void>(() => {});
   useEffect(() => {
     finishRef.current = (g) => {
+      const { progress: next, unlocked } = addRun(progressRef.current, {
+        cards: g.cards,
+        stage: g.stage,
+        beatBoss: g.boss?.alive === false,
+      });
+      keep(next);
+      saveProgress(next);
+      if (recorder.current) saveGhost(recorder.current.finish(g.score));
       const r = {
         id: newRunId(),
         score: g.score,
@@ -100,16 +179,17 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         collected: g.collected,
         stage: g.stage,
         pastries: g.pastries,
-        lives: g.lives,
+        cards: g.cards,
+        unlocked,
       };
       setResult(r);
       setMode("result");
-      input.current = { left: false, right: false, jump: false };
+      input.current = noInput();
       const name = readName();
       if (name === null) setAsking(true);
       else submit(r, name);
     };
-  }, [submit]);
+  }, [submit, keep]);
   const play = useCallback(
     (name: SoundName) => {
       if (!muteRef.current) sound.play(name);
@@ -118,7 +198,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   );
   const begin = (g: Game) => {
     game.current = g;
-    input.current = { left: false, right: false, jump: false };
+    input.current = noInput();
     pauseRef.current = false;
     setPaused(false);
     setHud(readHud(g));
@@ -136,7 +216,27 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     setShared(false);
     const d = today();
     setDay(d);
+    recorder.current = createRecorder(d);
+    ghost.current = readGhost(d);
     begin(newGame(d));
+  };
+  /** Back to the start screen, to change suits. */
+  const goHome = () => {
+    if (asking && result) {
+      saveName("");
+      submit(result, "");
+    }
+    setAsking(false);
+    setResult(null);
+    setShared(false);
+    game.current = null;
+    setHud(readHud(newGame(day)));
+    setMode("ready");
+  };
+  const wear = (look: LookId) => {
+    const next = { ...progressRef.current, look };
+    keep(next);
+    saveProgress(next);
   };
   const advance = () => {
     if (game.current?.status === "cleared") begin(nextStage(game.current));
@@ -144,7 +244,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
   const togglePause = () => {
     pauseRef.current = !pauseRef.current;
     setPaused(pauseRef.current);
-    input.current = { left: false, right: false, jump: false };
+    input.current = noInput();
   };
   useEffect(() => {
     const cv = canvas.current;
@@ -159,6 +259,9 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     const paint = createOrbitPainter(c, art);
     const preview = newGame(day);
     preview.x = 160;
+    // Nothing behind the words on the start screen but cake and sky.
+    preview.treats = [];
+    preview.enemies = [];
     let raf = 0,
       last = performance.now(),
       acc = 0,
@@ -199,11 +302,11 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
     cv.addEventListener("wheel", wheel, { passive: false });
     const pointers = new Map<number, { x: number; y: number }>();
     let pinch = 0;
-    const down = (e: PointerEvent) => {
+    const down = (e: globalThis.PointerEvent) => {
       cv.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     };
-    const move = (e: PointerEvent) => {
+    const move = (e: globalThis.PointerEvent) => {
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const a = [...pointers.values()];
@@ -224,7 +327,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
         pinch = d;
       }
     };
-    const up = (e: PointerEvent) => {
+    const up = (e: globalThis.PointerEvent) => {
       pointers.delete(e.pointerId);
       pinch = 0;
     };
@@ -239,35 +342,29 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       const g = game.current;
       if (g && g.status === "play" && !pauseRef.current) {
         acc += dt;
-        const { collected, power, lives, dunks } = g;
         while (acc >= 1 / 120) {
           stepGame(g, input.current, 1 / 120);
           acc -= 1 / 120;
         }
+        recorder.current?.track(g);
         // Read afresh: the steps above may have ended the stage.
         const status = g.status as Game["status"];
         if (status === "cleared") {
           play("won");
-          input.current = { left: false, right: false, jump: false };
+          input.current = noInput();
           setHud(readHud(g));
           setMode("cleared");
         } else if (status !== "play") {
           play(status === "won" ? "won" : "over");
           finishRef.current(g);
-        } else if (g.lives < lives) {
-          play("hurt");
-          buzz(50);
-        } else if (g.power > power) {
-          play("espresso");
-          buzz(25);
-        } else if (g.dunks > dunks) {
-          play("stomp");
-          buzz(25);
-        } else if (g.collected > collected) {
-          play("pastry");
-          buzz(10);
         }
       } else acc = 0;
+      const cues = g?.cues.splice(0) ?? [];
+      for (const kind of new Set(cues.map((q) => q.kind))) {
+        const [name, length] = FEEDBACK[kind] ?? [];
+        if (name) play(name);
+        if (length) buzz(length);
+      }
       if (width && height)
         paint(g ?? preview, {
           width,
@@ -279,6 +376,8 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           still,
           low,
           chefHidden: !g,
+          cues,
+          ghost: g?.status === "play" ? ghostAt(ghost.current, g) : null,
         });
       ui += dt;
       if (g && ui > 0.1) {
@@ -288,20 +387,17 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    const key = (e: KeyboardEvent, on: boolean) => {
+    const key = (e: globalThis.KeyboardEvent, on: boolean) => {
       if (e.target instanceof HTMLElement && e.target.closest("button,input,a")) return;
-      const k = e.key.toLowerCase();
-      if (["arrowleft", "arrowright", "arrowup", " ", "a", "d", "w"].includes(k)) {
-        e.preventDefault();
-        if (k === "arrowleft" || k === "a") input.current.left = on;
-        if (k === "arrowright" || k === "d") input.current.right = on;
-        if (k === "arrowup" || k === " " || k === "w") input.current.jump = on;
-      }
+      const action = KEYS[e.key.toLowerCase()];
+      if (!action) return;
+      e.preventDefault();
+      input.current[action] = on;
     };
-    const kd = (e: KeyboardEvent) => key(e, true),
-      ku = (e: KeyboardEvent) => key(e, false);
+    const kd = (e: globalThis.KeyboardEvent) => key(e, true),
+      ku = (e: globalThis.KeyboardEvent) => key(e, false);
     const blur = () => {
-      input.current = { left: false, right: false, jump: false };
+      input.current = noInput();
       if (game.current?.status === "play") {
         pauseRef.current = true;
         setPaused(true);
@@ -329,6 +425,16 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [day, play]);
+  useEffect(() => {
+    const art = loadOrbitArt();
+    let current = true;
+    void art.ready.then(() => {
+      if (current) wearSuit(art, progress.look);
+    });
+    return () => {
+      current = false;
+    };
+  }, [progress.look]);
   useEffect(() => () => sound.close(), [sound]);
   const answer = (name: string) => {
     if (!result) return;
@@ -353,9 +459,24 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setShared(false);
     }
   };
-  const control = (key: keyof Input, on: boolean) => {
-    input.current[key] = on;
-    if (on && key === "jump" && mode === "play" && !paused) play("jump");
+  /** An on-screen button acts for as long as it is held. */
+  const hold = (key: keyof Input) => {
+    const set = (on: boolean) => {
+      input.current[key] = on;
+    };
+    return {
+      onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        set(true);
+      },
+      onPointerUp: () => set(false),
+      onPointerCancel: () => set(false),
+      onLostPointerCapture: () => set(false),
+      onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+        if (e.key === " " || e.key === "Enter") set(true);
+      },
+      onKeyUp: () => set(false),
+    };
   };
   const sendState = asking
     ? "asking"
@@ -394,7 +515,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           <canvas
             ref={canvas}
             className="orbit-canvas"
-            aria-label="Space bakery game. Use arrow keys or A and D to move; Space, W or Up to jump."
+            aria-label="Space bakery game. Use arrow keys or A and D to move; Space, W or Up to jump; F, Z or Shift to shoot."
             data-testid="orbit-canvas"
           />
           <div className="orbit-hud">
@@ -443,9 +564,27 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
                 <span>
                   Stage {hud.stage}/{STAGES.length}
                 </span>
-                <div role="img" aria-label={`Delivery progress ${hud.progress}%`}>
-                  <div style={{ width: `${hud.progress}%` }} />
-                </div>
+                {hud.boss === null ? (
+                  <div role="img" aria-label={`Delivery progress ${hud.progress}%`}>
+                    <div style={{ width: `${hud.progress}%` }} />
+                  </div>
+                ) : (
+                  <div
+                    className="orbit-boss"
+                    role="img"
+                    aria-label={`Toastmaster health ${hud.boss}%`}
+                  >
+                    <div style={{ width: `${hud.boss}%` }} />
+                  </div>
+                )}
+                <span
+                  className="orbit-cards"
+                  role="img"
+                  aria-label={`${hud.cards} of ${CARDS_PER_STAGE} recipe cards`}
+                >
+                  <img src={card.url} alt="" width={131} height={160} />
+                  {hud.cards}/{CARDS_PER_STAGE}
+                </span>
               </div>
               {hud.event ? (
                 <p className="orbit-event" role="status">
@@ -458,7 +597,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
           {mode === "ready" ? (
             <>
               <img
-                src={hello.url}
+                src={portraits.hello}
                 alt="A little astronaut chef in a mint spacesuit, waving hello"
                 width={384}
                 height={640}
@@ -467,19 +606,29 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               <div className="orbit-intro">
                 <h2>One small step. One sweet mission.</h2>
                 <p>
-                  Five stages of cosmic cakes, each with more trouble coming at you. Reach the
-                  rocket!
+                  Five stages, secret recipe cards up high, and a boss guarding the last rocket.
+                </p>
+                <p className="orbit-twist">
+                  <strong>Today's twist: {twist.name}</strong>
+                  {twist.brief}
                 </p>
                 <button className="orbit-primary" onClick={start} disabled={!ready}>
                   {ready ? "Let's bake off" : "Warming the oven"}
                   {ready ? <ArrowRight size={20} /> : null}
                 </button>
+                <SuitPicker progress={progress} onPick={wear} />
                 <p className="orbit-turn">Turn your phone sideways to see further ahead.</p>
               </div>
             </>
           ) : null}
           {mode === "cleared" ? (
-            <StagePanel stage={hud.stage} score={hud.score} lives={hud.lives} onNext={advance} />
+            <StagePanel
+              stage={hud.stage}
+              score={hud.score}
+              lives={hud.lives}
+              cards={hud.cards}
+              onNext={advance}
+            />
           ) : null}
           {paused && mode === "play" ? (
             <PausePanel
@@ -487,6 +636,7 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               score={hud.score}
               lives={hud.lives}
               progress={hud.progress}
+              portrait={portraits.hello}
               onResume={togglePause}
             />
           ) : null}
@@ -497,9 +647,12 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
               score={result.score}
               collected={result.collected}
               pastries={result.pastries}
-              lives={result.lives}
+              cards={result.cards}
+              unlocked={result.unlocked}
+              portrait={result.won ? portraits.cheer : portraits.oops}
               shared={shared}
               onReplay={start}
+              onHome={goHome}
               onShare={() => void share()}
             >
               {asking ? <NamePrompt onAnswer={answer} /> : null}
@@ -519,41 +672,27 @@ export function OrbitOven({ serverTime }: { serverTime: number }) {
                 key={k}
                 aria-label={k === "left" ? "Move left" : "Move right"}
                 className="orbit-control"
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  control(k, true);
-                }}
-                onPointerUp={() => control(k, false)}
-                onPointerCancel={() => control(k, false)}
-                onLostPointerCapture={() => control(k, false)}
-                onKeyDown={(e) => {
-                  if (e.key === " " || e.key === "Enter") control(k, true);
-                }}
-                onKeyUp={() => control(k, false)}
+                {...hold(k)}
               >
                 {k === "left" ? <ArrowLeft /> : <ArrowRight />}
               </button>
             ))}
           </div>
-          <p>Arrow keys or A and D to move. Space to jump.</p>
-          <button
-            aria-label="Jump"
-            className="orbit-control orbit-jump"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              control("jump", true);
-            }}
-            onPointerUp={() => control("jump", false)}
-            onPointerCancel={() => control("jump", false)}
-            onLostPointerCapture={() => control("jump", false)}
-            onKeyDown={(e) => {
-              if (e.key === " " || e.key === "Enter") control("jump", true);
-            }}
-            onKeyUp={() => control("jump", false)}
-          >
-            <ArrowUp />
-            <span>Jump</span>
-          </button>
+          <p>Arrow keys or A and D to move. Space to jump. F, Z or Shift to shoot.</p>
+          <div className="orbit-move">
+            <button
+              aria-label={hud.armed ? "Shoot" : "Shoot. Find a sugar blossom first"}
+              className="orbit-control orbit-shoot"
+              data-armed={hud.armed}
+              {...hold("shoot")}
+            >
+              <img src={blossom.url} alt="" width={126} height={160} draggable={false} />
+            </button>
+            <button aria-label="Jump" className="orbit-control orbit-jump" {...hold("jump")}>
+              <ArrowUp />
+              <span>Jump</span>
+            </button>
+          </div>
         </footer>
       </div>
     </main>

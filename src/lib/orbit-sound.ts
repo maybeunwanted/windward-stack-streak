@@ -1,5 +1,17 @@
 export type SoundName =
-  "start" | "jump" | "pastry" | "espresso" | "stomp" | "hurt" | "won" | "over";
+  | "start"
+  | "jump"
+  | "pastry"
+  | "espresso"
+  | "card"
+  | "shoot"
+  | "spring"
+  | "crumble"
+  | "stomp"
+  | "bossHit"
+  | "hurt"
+  | "won"
+  | "over";
 
 /** Each sound is a short run of notes: pitch in hertz, start and length in seconds. */
 const SOUNDS: Record<SoundName, { wave: OscillatorType; slide: number; notes: number[][] }> = {
@@ -28,6 +40,34 @@ const SOUNDS: Record<SoundName, { wave: OscillatorType; slide: number; notes: nu
       [659, 0.07, 0.14],
       [784, 0.14, 0.14],
       [1047, 0.21, 0.3],
+    ],
+  },
+  card: {
+    wave: "triangle",
+    slide: 1,
+    notes: [
+      [784, 0, 0.12],
+      [988, 0.08, 0.12],
+      [1175, 0.16, 0.12],
+      [1568, 0.24, 0.4],
+    ],
+  },
+  shoot: { wave: "square", slide: 0.5, notes: [[720, 0, 0.09]] },
+  spring: { wave: "sine", slide: 3.2, notes: [[210, 0, 0.26]] },
+  crumble: {
+    wave: "square",
+    slide: 0.6,
+    notes: [
+      [150, 0, 0.07],
+      [110, 0.06, 0.09],
+    ],
+  },
+  bossHit: {
+    wave: "sawtooth",
+    slide: 0.4,
+    notes: [
+      [300, 0, 0.18],
+      [620, 0.06, 0.16],
     ],
   },
   stomp: {

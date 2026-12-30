@@ -33,7 +33,7 @@ use the editor.
 
 ## Project rules
 
-- Orbit Oven is the front-page platformer; its browser-free rules and daily course live in `src/lib/orbit-game.ts`, drawing in `src/lib/orbit-draw.ts` with `orbit-effects.ts` and `orbit-art.ts` (these read the game and never change it), and UI in `src/components/orbit-oven.tsx`, so physics can be tested independently. Keep its scores in `orbit_scores` to avoid mixing different games. The retained Stack Streak modules remain unchanged.
+- Orbit Oven is the front-page platformer. `src/lib/orbit-course.ts` builds the daily course and `src/lib/orbit-game.ts` holds the rules; both stay browser-free and take randomness only from the day's seed, so physics can be tested and everyone plays the same game. `orbit-draw.ts`, `orbit-effects.ts` and `orbit-art.ts` read the game and never change it; the rules report events through `g.cues`, which only `src/components/orbit-oven.tsx` empties. Suits and the ghost (`orbit-progress.ts`, `orbit-ghost.ts`) never affect play or scores. Keep its scores in `orbit_scores` to avoid mixing different games. The retained Stack Streak modules remain unchanged.
 
 - `src/components/stack-streak.tsx` is the user's `stack-streak.html` as one component. Keep its loop, physics and `T` values as they are, because the game is already tuned; only its look may change; build features around it through its props and children.
 - Any change to that game code must be listed in the README under "Changes to the game code", because the user asked for a complete list.

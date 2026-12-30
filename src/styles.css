@@ -359,6 +359,20 @@
   border-radius: 99px;
   transition: width 0.1s;
 }
+.orbit-progress > .orbit-boss > div {
+  background: linear-gradient(#ffb3cf, var(--orbit-pink) 45%, var(--orbit-berry));
+}
+.orbit-progress > .orbit-cards {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.orbit-cards img {
+  width: auto;
+  height: 18px;
+}
 .orbit-event {
   position: absolute;
   top: 104px;
@@ -418,6 +432,61 @@
   font-size: 16px;
   line-height: 1.65;
   max-width: 28em;
+}
+.orbit-intro > .orbit-twist {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 22px;
+  padding: 10px 18px;
+  border: 2px solid rgb(255 211 92 / 0.55);
+  border-radius: 18px;
+  background: rgb(48 20 98 / 0.84);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.orbit-twist strong {
+  display: block;
+  color: var(--orbit-gold);
+}
+.orbit-intro > p:has(+ .orbit-twist) {
+  margin-bottom: 14px;
+}
+.orbit-suits {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.orbit-suits > div {
+  display: flex;
+  gap: 4px;
+}
+/* Each dot is drawn smaller than the area that takes the tap. */
+.orbit-suits button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 6px solid transparent;
+  border-radius: 50%;
+  background-clip: padding-box !important;
+  color: rgb(255 255 255 / 0.92);
+  cursor: pointer;
+}
+.orbit-suits button > svg {
+  filter: drop-shadow(0 1px 2px rgb(27 8 60 / 0.9));
+}
+.orbit-suits button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 3px var(--orbit-cream);
+}
+.orbit-suits small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--orbit-muted);
 }
 .orbit-turn {
   display: none;
@@ -525,6 +594,23 @@
   --foot: var(--orbit-mint-deep);
   width: 138px;
   font-size: 15px;
+}
+.orbit-shoot {
+  --face: #ffb23e;
+  --foot: var(--orbit-orange-deep);
+}
+.orbit-shoot img {
+  width: auto;
+  height: 42px;
+  pointer-events: none;
+}
+.orbit-shoot[data-armed="false"] {
+  --face: #6a5590;
+  --foot: #35205f;
+}
+.orbit-shoot[data-armed="false"] img {
+  filter: grayscale(1) brightness(0.8);
+  opacity: 0.55;
 }
 
 /* Pause and results */
@@ -713,6 +799,27 @@
 .orbit-result-actions button {
   padding-inline: 10px;
 }
+.orbit-result-actions > .orbit-quiet {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--orbit-berry);
+  cursor: pointer;
+}
+.orbit-unlocked {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--orbit-gold);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
 .orbit-card-missed .orbit-primary {
   --face: #ff8fb8;
   --foot: var(--orbit-berry);
@@ -810,22 +917,51 @@
     font-size: 14px;
   }
   .orbit-ready::after {
-    background: linear-gradient(rgb(35 12 78 / 0.75), rgb(35 12 78 / 0.45) 55%, transparent 80%);
+    background: linear-gradient(rgb(35 12 78 / 0.8), rgb(35 12 78 / 0.62) 70%, transparent 92%);
+  }
+  .orbit-ready .orbit-hearts,
+  .orbit-ready .orbit-score,
+  .orbit-ready .orbit-time {
+    display: none;
+  }
+  .orbit-ready .orbit-icon {
+    margin-left: auto;
   }
   .orbit-intro {
-    top: 66px;
+    top: 22px;
     left: 18px;
     right: 18px;
     width: auto;
     transform: none;
   }
   .orbit-intro h2 {
-    font-size: clamp(22px, 6.8vw, 30px);
+    padding-right: 44px;
+    font-size: clamp(20px, 6.2vw, 30px);
   }
   .orbit-intro > p {
     margin: 10px 0 16px;
     font-size: 14px;
     line-height: 1.55;
+  }
+  .orbit-intro > .orbit-twist {
+    margin-bottom: 14px;
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+  .orbit-suits {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 12px;
+    font-size: 12px;
+  }
+  .orbit-suits > div {
+    margin-left: -6px;
+    gap: 0;
+  }
+  .orbit-suits small {
+    max-width: 150px;
+    font-size: 11px;
   }
   .orbit-hello {
     right: 7%;
@@ -844,12 +980,19 @@
   .orbit-controls > p {
     display: none;
   }
+  .orbit-controls,
+  .orbit-move {
+    gap: 8px;
+  }
   .orbit-control {
-    width: 78px;
+    width: clamp(54px, 18.5vw, 78px);
     height: 64px;
   }
   .orbit-jump {
-    width: 134px;
+    width: clamp(74px, 26vw, 120px);
+  }
+  .orbit-jump > svg {
+    display: none;
   }
   .orbit-overlay {
     padding: 12px;
@@ -894,7 +1037,7 @@
   }
 }
 /* The hint sits beside the chef, where there is room for it. */
-@media (max-width: 640px) and (min-height: 660px) and (pointer: coarse) {
+@media (max-width: 640px) and (min-height: 800px) and (pointer: coarse) {
   .orbit-intro > .orbit-turn {
     display: block;
     max-width: 165px;
@@ -904,11 +1047,40 @@
 }
 /* A short phone. */
 @media (max-width: 640px) and (max-height: 640px) {
+  .orbit-intro > p:has(+ .orbit-twist) {
+    display: none;
+  }
+  .orbit-intro > .orbit-twist {
+    margin-top: 12px;
+  }
   .orbit-hello {
     height: 34%;
   }
   .orbit-pause-chef {
     height: 96px;
+  }
+}
+/* A narrow phone. */
+@media (max-width: 350px) {
+  .orbit-hud {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .orbit-hearts,
+  .orbit-score,
+  .orbit-time {
+    flex: none;
+    padding: 0 7px;
+  }
+  .orbit-hearts img {
+    width: 15px;
+    height: 15px;
+  }
+  .orbit-score img {
+    display: none;
+  }
+  .orbit-icon {
+    width: 36px;
   }
 }
 /* A phone held sideways: the game fills the screen and the buttons sit under the thumbs. */
@@ -954,6 +1126,7 @@
   }
   .orbit-daily > span {
     display: inline;
+    color: inherit;
     margin-left: 6px;
   }
   .orbit-stage {
@@ -1010,6 +1183,18 @@
     margin: 8px 0 14px;
     font-size: 13px;
     line-height: 1.55;
+  }
+  .orbit-intro > .orbit-twist {
+    margin-bottom: 12px;
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+  .orbit-intro > p:has(+ .orbit-twist) {
+    margin-bottom: 8px;
+  }
+  .orbit-suits {
+    margin-top: 8px;
+    font-size: 12px;
   }
   .orbit-hello {
     right: 10%;

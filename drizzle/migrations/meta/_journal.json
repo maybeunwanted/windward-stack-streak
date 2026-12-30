@@ -15,6 +15,13 @@
       "when": 1798580365140,
       "tag": "0001_create_orbit_scores",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798618890413,
+      "tag": "0002_raise_orbit_score_limit",
+      "breakpoints": true
     }
   ]
 }

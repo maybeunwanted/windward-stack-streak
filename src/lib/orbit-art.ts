@@ -1,11 +1,15 @@
 import hills from "@/assets/orbit/candy_hills.webp.asset.json";
 import sky from "@/assets/orbit/candy_sky.webp.asset.json";
 import sprites from "@/assets/orbit/sprites.webp.asset.json";
+import props from "@/assets/orbit/orbit_props.webp.asset.json";
 import saucer from "@/assets/orbit/macaron_saucer.webp.asset.json";
 import toast from "@/assets/orbit/burnt_toast.webp.asset.json";
+import type { LookId } from "./orbit-progress";
 
 /** Where a drawing sits in the sprite sheet, its size in world units, and its anchor point. */
 interface Frame {
+  /** Left out for the first sheet. */
+  sheet?: "props";
   sx: number;
   sy: number;
   sw: number;
@@ -38,6 +42,14 @@ export const FRAMES = {
   run2: { sx: 307, sy: 1317, sw: 151, sh: 226, w: 50.3, h: 75.4, ax: 30.0, ay: 74.8 },
   run3: { sx: 156, sy: 1317, sw: 147, sh: 227, w: 49.1, h: 75.5, ax: 29.0, ay: 75.0 },
   star: { sx: 1263, sy: 1317, sw: 96, sh: 91, w: 32.0, h: 30.5, ax: 16.0, ay: 15.2 },
+  icing: { sheet: "props", sx: 2, sy: 2, sw: 1083, sh: 292, w: 361, h: 97.3, ax: 0, ay: 6 },
+  boss: { sheet: "props", sx: 2, sy: 298, sw: 528, sh: 434, w: 176, h: 144.7, ax: 89, ay: 33 },
+  float: { sheet: "props", sx: 534, sy: 298, sw: 372, sh: 251, w: 124, h: 83.7, ax: 0, ay: 16 },
+  crumbly: { sheet: "props", sx: 2, sy: 736, sw: 330, sh: 53, w: 110, h: 19, ax: 0, ay: 3 },
+  jelly: { sheet: "props", sx: 336, sy: 736, sw: 240, sh: 149, w: 80, h: 41, ax: 40, ay: 40 },
+  blossom: { sheet: "props", sx: 580, sy: 736, sw: 114, sh: 144, w: 38, h: 48, ax: 19, ay: 24 },
+  card: { sheet: "props", sx: 698, sy: 736, sw: 103, sh: 126, w: 36, h: 44, ax: 18, ay: 22 },
+  jam: { sheet: "props", sx: 805, sy: 736, sw: 98, sh: 102, w: 32.7, h: 34, ax: 15, ay: 17 },
   wafer: { sx: 1481, sy: 1317, sw: 447, sh: 81, w: 149.0, h: 26.9, ax: 0.0, ay: 3.9 },
 } satisfies Record<string, Frame>;
 
@@ -47,6 +59,9 @@ export interface OrbitArt {
   sky: HTMLImageElement;
   hills: HTMLImageElement;
   sprites: HTMLImageElement;
+  /** The first sheet with the chef in the chosen suit. */
+  chef: HTMLImageElement | HTMLCanvasElement;
+  props: HTMLImageElement;
   toast: HTMLImageElement;
   saucer: HTMLImageElement;
   /** Settles once every picture has loaded or failed; the game is playable either way. */
@@ -67,13 +82,111 @@ export function loadOrbitArt(): OrbitArt {
     sky: load(sky.url),
     hills: load(hills.url),
     sprites: load(sprites.url),
+    props: load(props.url),
     toast: load(toast.url),
     saucer: load(saucer.url),
   };
   const loaded = Promise.allSettled(Object.values(images).map((image) => image.decode()));
   const limit = new Promise((resolve) => setTimeout(resolve, 8000));
-  art = { ...images, ready: Promise.race([loaded, limit]).then(() => undefined) };
+  art = {
+    ...images,
+    chef: images.sprites,
+    ready: Promise.race([loaded, limit]).then(() => undefined),
+  };
   return art;
 }
 
 export const isLoaded = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
+
+/** How each suit turns the mint cloth into another colour: hue, then strength and lightness. */
+const DYES: Record<Exclude<LookId, "mint">, [hue: number, strength: number, light: number]> = {
+  berry: [322, 1.35, 0.86],
+  cocoa: [24, 0.85, 0.68],
+  starlight: [234, 1.7, 1],
+};
+
+/** Copies a picture with its mint parts dyed. Skin, scarf, hat and glass keep their colours. */
+function dye(image: HTMLImageElement, look: Exclude<LookId, "mint">) {
+  const copy = document.createElement("canvas");
+  copy.width = image.naturalWidth;
+  copy.height = image.naturalHeight;
+  const c = copy.getContext("2d", { willReadFrequently: true });
+  if (!c) return null;
+  c.drawImage(image, 0, 0);
+  return { copy, c, look };
+}
+function dyeArea(
+  { c, look }: NonNullable<ReturnType<typeof dye>>,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const [hue, strength, light] = DYES[look];
+  const area = c.getImageData(x, y, w, h);
+  const px = area.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i]! / 255;
+    const g = px[i + 1]! / 255;
+    const b = px[i + 2]! / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const range = max - min;
+    // Mint is mostly green with some blue: hues from 135 to 185 degrees.
+    if (max !== g || range < 0.07 || px[i + 3] === 0) continue;
+    const shade = 120 + (60 * (b - r)) / range;
+    if (shade < 135 || shade > 185) continue;
+    const l = ((max + min) / 2) * light;
+    const s = Math.min(1, (range / (1 - Math.abs(max + min - 1) || 1)) * strength);
+    const reach = s * Math.min(l, 1 - l);
+    const channel = (n: number) => {
+      const k = (n + hue / 30) % 12;
+      return Math.round((l - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255);
+    };
+    px[i] = channel(0);
+    px[i + 1] = channel(8);
+    px[i + 2] = channel(4);
+  }
+  c.putImageData(area, x, y);
+}
+
+const POSES = ["idle", "run0", "run1", "run2", "run3", "jump", "fall", "cheer"] as const;
+/** Puts the chef in a suit. If the picture can't be read, the mint suit stays. */
+export function wearSuit(art: OrbitArt, look: LookId) {
+  art.chef = art.sprites;
+  if (look === "mint" || !isLoaded(art.sprites)) return;
+  try {
+    const dyed = dye(art.sprites, look);
+    if (!dyed) return;
+    for (const pose of POSES) {
+      const { sx, sy, sw, sh } = FRAMES[pose];
+      dyeArea(dyed, sx, sy, sw, sh);
+    }
+    art.chef = dyed.copy;
+  } catch {
+    // Mint it is.
+  }
+}
+const dressed = new Map<string, Promise<string>>();
+/** The address of a portrait with the chef in a suit. */
+export function dressPortrait(url: string, look: LookId): Promise<string> {
+  if (look === "mint") return Promise.resolve(url);
+  const key = `${look} ${url}`;
+  const known = dressed.get(key) ?? dyePortrait(url, look);
+  dressed.set(key, known);
+  return known;
+}
+async function dyePortrait(url: string, look: Exclude<LookId, "mint">): Promise<string> {
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const dyed = dye(image, look);
+    if (!dyed) return url;
+    dyeArea(dyed, 0, 0, image.naturalWidth, image.naturalHeight);
+    const blob = await new Promise<Blob | null>((done) => dyed.copy.toBlob(done, "image/webp"));
+    return blob ? URL.createObjectURL(blob) : url;
+  } catch {
+    return url;
+  }
+}

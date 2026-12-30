@@ -1,20 +1,49 @@
 # Orbit Oven
 
-An original astronaut–pastry-chef platformer replaces the front page. Run across cosmic cake decks, collect star pastries, stomp drones, find espresso power-ups and reach the rocket before 180 seconds run out. Keyboard: arrows/A/D to move; Space/W/Up to jump. Touch: hold the left/right and Jump buttons. Release Jump for a shorter hop. Pause and sound controls sit above the game.
+An original astronaut–pastry-chef platformer on the front page. Run and climb across cosmic cakes, collect star pastries, fight off drones, toast and saucers, beat the Toastmaster and reach the last rocket.
 
-A mission has five stages, and every UTC day builds each of them from a seed, so everyone plays the same course. Each stage has more enemies than the last, moving faster over wider gaps: drones patrol, burnt toast charges and leaps the gaps, and macaron saucers swoop in by air. The `STAGES` list in `src/lib/orbit-game.ts` sets the mix. Points carry over, each finished stage gives one heart back (up to three) and has its own 180 seconds, and a run ends when the hearts or the time run out. Pastries award 100 points, any enemy 150, espresso 200 with eight seconds of invincibility, and finishing a stage adds 1000 plus 10 per remaining whole second. Falls and hits consume hearts; safe ground saves a respawn point. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
+| Action | Keyboard           | Phone                                 |
+| ------ | ------------------ | ------------------------------------- |
+| Move   | Arrows, or A and D | Left and right buttons                |
+| Jump   | Space, W or Up     | Jump. Let go early for a shorter hop  |
+| Shoot  | F, Z or Shift      | The flower button, once it has lit up |
+
+**One mission a day.** Every UTC day builds five stages from a seed, so everyone plays the same course under the same rules. Each stage has more enemies than the last, moving faster over wider gaps. The `STAGES` list in `src/lib/orbit-course.ts` sets the mix. A finished stage gives one heart back (up to three), and each has its own 180 seconds.
+
+**Kitchen twist.** One rule changes each day, in turn: extra-bouncy jelly, low gravity, double pastries, sugar sparks from the start, or icing on every cake. See `TWISTS`.
+
+**Terrain.** Cakes rise and fall as the course climbs. Icing is slippery, crumbly wafers drop after 0.75 seconds and come back, berry jelly throws the chef up, and floating cakes drift. The main path never needs more than a plain jump. Three climbs per stage (a wafer tower, jelly or a lift) lead to high routes, and each high route ends at a golden recipe card.
+
+**Sugar Spark.** A sugar blossom arms the chef with bouncing sparks, two in the air at a time. A touch from an enemy costs the weapon instead of a heart. Falls always cost a heart.
+
+**Toastmaster.** The boss of stage 5 hovers and drops jam, shakes as a warning, then swoops low. A landing takes 3 of its 12 health, a spark 1. The rocket opens once it is beaten.
+
+| Points                  | Worth                                          |
+| ----------------------- | ---------------------------------------------- |
+| Star pastry             | 100, or 200 on a double pastries day           |
+| Enemy                   | 150, times 2 to 5 when chained without landing |
+| Espresso, sugar blossom | 200                                            |
+| Recipe card             | 500, and 1000 more for all three in a stage    |
+| Toastmaster             | 3000                                           |
+| Finished stage          | 1000, plus 10 for each second left             |
+
+**Ghost and suits.** The player's best run of the day replays as a faint ghost. Berry, cocoa and starlight suits unlock by finding 5 recipe cards, reaching stage 4 and beating the Toastmaster. They only change the chef's colour. The ghost, suits and name are saved on the player's device, so they don't follow them to another phone.
 
 | Path                              | What it does                                                            |
 | --------------------------------- | ----------------------------------------------------------------------- |
-| `src/lib/orbit-game.ts`           | The rules and the daily course, with tests beside it.                   |
-| `src/lib/orbit-draw.ts`           | Draws the sky, cakes, treats, drones, rocket and chef.                  |
+| `src/lib/orbit-course.ts`         | The stages, twists and daily course.                                    |
+| `src/lib/orbit-game.ts`           | The rules, with tests beside it.                                        |
+| `src/lib/orbit-ghost.ts`          | Records a run and plays it back.                                        |
+| `src/lib/orbit-progress.ts`       | Suits and the best run, saved on the device.                            |
+| `src/lib/orbit-draw.ts`           | Draws the sky, terrain, enemies, boss and chef.                         |
 | `src/lib/orbit-effects.ts`        | Crumbs, sparkles, squash and stretch. Reads the game, never changes it. |
-| `src/lib/orbit-art.ts`            | Loads the painted pictures and knows where each sits in the sheet.      |
+| `src/lib/orbit-art.ts`            | Loads the painted pictures, knows where each sits, and dyes the suits.  |
 | `src/lib/orbit-sound.ts`          | The sound effects.                                                      |
 | `src/components/orbit-oven.tsx`   | The game screen, controls and score sending.                            |
-| `src/components/orbit-panels.tsx` | The pause and result panels.                                            |
+| `src/components/orbit-panels.tsx` | The stage, pause and result panels.                                     |
+| `src/components/orbit-suits.tsx`  | The suit picker on the start screen.                                    |
 
-The game works with the phone held either way. Sideways, it fills the screen and the buttons sit on top of it. Players who ask for reduced motion get no shaking, particles, bobbing or buzz.
+The game works with the phone held either way. Sideways, it fills the screen and the buttons sit on top of it. Players who ask for reduced motion get no shaking, particles, bobbing or buzz. The separate `orbit_scores` table keeps these scores out of the old Stack Streak competition.
 
 The retained Stack Streak game code has not changed in this replacement. Its earlier changes are documented below. The new title and character are original proposed content.
 
@@ -59,7 +88,7 @@ No values were changed. One you may want to adjust yourself:
 
 ## Orbit Oven leaderboard
 
-`orbit_scores` is created by `drizzle/migrations/0001_create_orbit_scores.sql`, already applied. Anyone can submit for today only and read today’s top 20, ordered by score, creation time and id. Players cannot update or delete scores, or forge creation times. Name is optional and asked once on the device. The original `scores` table and stacking code remain unchanged.
+`orbit_scores` is created by `drizzle/migrations/0001_create_orbit_scores.sql`, already applied. `0002_raise_orbit_score_limit.sql` raised the highest score it accepts to 1,000,000. Anyone can submit for today only and read today’s top 20, ordered by score, creation time and id. Players cannot update or delete scores, or forge creation times. Name is optional and asked once on the device. The original `scores` table and stacking code remain unchanged.
 
 ## Original Stack Streak scores table
 

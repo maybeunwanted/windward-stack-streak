@@ -1,4 +1,4 @@
-import { PLAYER_H, PLAYER_W, type Game } from "./orbit-game";
+import { PLAYER_H, PLAYER_W, type Cue, type Game } from "./orbit-game";
 
 export interface Particle {
   kind: "crumb" | "spark" | "streak" | "puff" | "flash" | "points";
@@ -20,6 +20,7 @@ export interface Effects {
   landing: number;
   jumping: number;
   hit: number;
+  throwing: number;
   /** Ground covered while running, which picks the running frame. */
   stride: number;
   facing: 1 | -1;
@@ -31,10 +32,12 @@ const SPONGE = "#e8a552";
 const GOLD = "#ffd35c";
 const MINT = "#7df0cf";
 const BERRY = "#f0609a";
+const JAM = "#d8234f";
 
 /** Watches the game for landings, pickups, stomps and hits, and moves the particles they make. */
 export function createEffects() {
-  const fx: Effects = { particles: [], landing: 0, jumping: 0, hit: 0, stride: 0, facing: 1 };
+  const rest = { landing: 0, jumping: 0, hit: 0, throwing: 0, stride: 0 };
+  const fx: Effects = { particles: [], ...rest, facing: 1 };
   let watched: Game | null = null;
   let last = snapshot(null);
 
@@ -43,13 +46,8 @@ export function createEffects() {
       grounded: g?.grounded ?? true,
       fall: g?.vy ?? 0,
       score: g?.score ?? 0,
-      collected: g?.collected ?? 0,
-      power: g?.power ?? 0,
-      dunks: g?.dunks ?? 0,
-      lives: g?.lives ?? 0,
       x: g?.x ?? 0,
-      y: g?.y ?? 0,
-      alive: g?.enemies.map((e) => e.alive) ?? [],
+      sprung: g?.sprung ?? false,
     };
   }
 
@@ -107,24 +105,69 @@ export function createEffects() {
     }
   }
 
+  function show({ kind, x, y }: Cue) {
+    switch (kind) {
+      case "pastry":
+        return starBurst(x, y, GOLD);
+      case "espresso":
+        return starBurst(x, y, MINT);
+      case "blossom":
+      case "card":
+        starBurst(x, y, GOLD);
+        return burst("spark", 9, x, y, kind === "card" ? CREAM : "#ff9a3c", 210, 0.8, 8);
+      case "stomp":
+        burst("puff", 9, x, y, BERRY, 75, 0.45, 9);
+        return starBurst(x, y, GOLD);
+      case "shoot":
+        fx.throwing = 1;
+        return burst("streak", 5, x, y, GOLD, 90, 0.2, 7);
+      case "fizz":
+        burst("puff", 3, x, y, CREAM, 30, 0.25, 4);
+        return burst("spark", 4, x, y, GOLD, 80, 0.35, 4);
+      case "spring":
+        burst("crumb", 10, x, y, JAM, 130, 0.5, 2.6);
+        return burst("puff", 5, x, y, "#ff8fae", 60, 0.35, 6);
+      case "crumble":
+        return burst("crumb", 14, x, y + 6, SPONGE, 90, 0.7, 3);
+      case "disarmed":
+        fx.hit = 0.6;
+        return burst("spark", 9, x, y, GOLD, 150, 0.7, 7);
+      case "hurt":
+        fx.hit = 1;
+        burst("puff", 8, x, y, CREAM, 80, 0.45, 7);
+        return burst("spark", 7, x, y, BERRY, 110, 0.6, 5);
+      case "bossHit":
+        starBurst(x, y - 25, GOLD);
+        return burst("crumb", 12, x, y - 20, "#c9ccd6", 190, 0.7, 3);
+      case "bossDown":
+        fx.hit = 0.5;
+        for (const side of [-40, 0, 40]) {
+          starBurst(x + side, y + side / 3, side ? GOLD : MINT);
+          burst("puff", 10, x + side, y, BERRY, 130, 0.9, 16);
+        }
+        return burst("crumb", 30, x, y, SPONGE, 260, 1.2, 4);
+    }
+  }
+
   return {
     fx,
-    update(g: Game, dt: number, still: boolean) {
+    update(g: Game, dt: number, calm: boolean, cues: Cue[]) {
       if (g !== watched) {
         watched = g;
         last = snapshot(g);
-        Object.assign(fx, { landing: 0, jumping: 0, hit: 0, stride: 0, facing: 1 });
+        Object.assign(fx, rest);
         fx.particles.length = 0;
       }
-      if (Math.abs(g.vx) > 5) fx.facing = g.vx < 0 ? -1 : 1;
+      fx.facing = g.facing;
       if (g.grounded) fx.stride += Math.abs(g.x - last.x) < 40 ? Math.abs(g.x - last.x) : 0;
 
-      if (!still) {
+      if (!calm) {
         const middle = g.x + PLAYER_W / 2;
         const feet = g.y + PLAYER_H;
         fx.landing = Math.max(0, fx.landing - dt * 4.5);
         fx.jumping = Math.max(0, fx.jumping - dt * 5);
         fx.hit = Math.max(0, fx.hit - dt * 3);
+        fx.throwing = Math.max(0, fx.throwing - dt * 6);
         for (const p of fx.particles) {
           p.life -= dt;
           p.x += p.vx * dt;
@@ -138,23 +181,11 @@ export function createEffects() {
           fx.landing = Math.min(1, last.fall / 480);
           if (fx.landing > 0.2) dust(middle, feet, fx.landing);
         }
-        if (!g.grounded && last.grounded && g.vy < 0) {
+        if (!g.grounded && g.vy < 0 && (last.grounded || (g.sprung && !last.sprung))) {
           fx.jumping = 1;
           dust(middle, feet, 0.55);
         }
-        if (g.collected > last.collected) starBurst(middle, g.y + 12, GOLD);
-        if (g.power > last.power) starBurst(middle, g.y + 12, MINT);
-        g.enemies.forEach((e, i) => {
-          // An enemy that ran off the course leaves without a bang.
-          if (e.alive || !last.alive[i] || g.dunks === last.dunks) return;
-          burst("puff", 9, e.x + 15, e.y + 12, BERRY, 75, 0.45, 9);
-          starBurst(e.x + 15, e.y + 12, GOLD);
-        });
-        if (g.lives < last.lives) {
-          fx.hit = 1;
-          burst("puff", 8, last.x + PLAYER_W / 2, last.y + 20, CREAM, 80, 0.45, 7);
-          burst("spark", 7, last.x + PLAYER_W / 2, last.y + 20, BERRY, 110, 0.6, 5);
-        }
+        cues.forEach(show);
         if (g.score > last.score && g.status === "play") {
           fx.particles.push({
             kind: "points",
