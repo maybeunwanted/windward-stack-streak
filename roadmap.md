@@ -30,11 +30,26 @@
 - [x] Suits to unlock
 - [x] Tests, bot run through every stage, browser playthroughs both ways, README
 
-## Double jump, difficulties, enemies and stage builder
-- [ ] Double jump, with ledges and gaps that need it
-- [ ] Easy, medium and hard, each with its own top 20
-- [ ] Painted enemy poses, squash and stretch, wind-ups and knock-outs
-- [ ] PC stage builder: place and edit everything, test play, save worlds
-- [ ] AI drafts a stage for the chosen difficulty
-- [ ] Tests, browser playthroughs, README
-- Later, when asked: multiplayer
+## Double jump, difficulties and enemies
+- [x] Double jump, with ledges and gaps that need it
+- [x] Easy, medium and hard, each with its own top 20
+- [x] Painted enemy poses, squash and stretch, wind-ups and knock-outs
+- [ ] Browser playthroughs of all of these
+
+## The Great Galax-Bake
+- [ ] Frosting candle checkpoints, one right before the Toastmaster
+- [ ] Swirl Lollipop: 12 seconds, countdown ring, last 3 seconds warn, a hit costs time
+- [ ] Secret pantries behind visible and audible clues
+- [ ] Console controllers, in play and in the menus
+- [ ] Story mode: 100 stages in 10 chapters, each more serious and harder than the last
+- [ ] Chapter openings, a line for every stage, an ending, a stage map, progress kept on the device
+- [ ] Tests, browser playthroughs both ways, README
+
+## Later, when asked
+- PC stage builder screen: place and edit everything, test play, save worlds (rules and storage are ready)
+- AI drafts a stage for the chosen difficulty
+- Sprint: a short sugar-rush dash
+- Master chef level, second phase for the Toastmaster
+- Sound upgrade: richer effects or the user's own files
+- Real-phone check in both directions, real console controller check
+- Multiplayer: race a friend's ghost by link, then a live room, then co-op against the Toastmaster
