@@ -129,6 +129,11 @@ export function createEffects() {
 
   function show({ kind, x, y, who }: Cue) {
     switch (kind) {
+      case "checkpoint":
+      case "secret":
+        return starBurst(x, y, MINT);
+      case "expired":
+        return burst("puff", 6, x, y, BERRY, 60, 0.5, 5);
       case "flip":
         fx.flip = 1;
         burst("puff", 8, x, y, "#d5fff0", 85, 0.35, 5);

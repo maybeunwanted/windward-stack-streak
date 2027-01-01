@@ -42,6 +42,28 @@ export type Database = {
         }
         Relationships: []
       }
+      orbit_story_saves: {
+        Row: {
+          easy: number
+          hard: number
+          medium: number
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          easy?: number
+          hard?: number
+          medium?: number
+          token_hash: string
+        }
+        Update: {
+          easy?: number
+          hard?: number
+          medium?: number
+          token_hash?: string
+        }
+        Relationships: []
+      }
       orbit_worlds: {
         Row: {
           created_at: string

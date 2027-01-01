@@ -12,10 +12,18 @@ export type SoundName =
   | "bossHit"
   | "hurt"
   | "won"
-  | "over";
+  | "over"
+  | "checkpoint"
+  | "secret"
+  | "hint"
+  | "warning";
 
 /** Each sound is a short run of notes: pitch in hertz, start and length in seconds. */
 const SOUNDS: Record<SoundName, { wave: OscillatorType; slide: number; notes: number[][] }> = {
+  checkpoint: { wave: "sine", slide: 1, notes: [[620,0,0.13],[930,0.08,0.2],[1240,0.18,0.3]] },
+  secret: { wave: "triangle", slide: 1, notes: [[587,0,0.12],[740,0.1,0.12],[1109,0.23,0.35]] },
+  hint: { wave: "sine", slide: 1.3, notes: [[1400,0,0.1],[1800,0.1,0.12]] },
+  warning: { wave: "triangle", slide: 0.8, notes: [[660,0,0.08],[660,0.14,0.08],[660,0.28,0.08]] },
   start: {
     wave: "sine",
     slide: 1.2,

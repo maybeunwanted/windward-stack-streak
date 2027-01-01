@@ -333,6 +333,9 @@ export const makeBoss = (deck: Platform, x: number, hp: number): Boss => ({
 
 export const isDeck = (p: Platform) => p.kind === "cake" || p.kind === "icing";
 
+export interface Checkpoint { x: number; y: number; lit: boolean }
+export interface PantryDoor { x: number; y: number; found: boolean; visited: boolean }
+
 export interface Course {
   platforms: Platform[];
   treats: Treat[];
@@ -341,6 +344,8 @@ export interface Course {
   /** Signs that say "jump twice", just before a place that needs it. */
   signs: { x: number; y: number }[];
   end: number;
+  checkpoints?: Checkpoint[];
+  pantries?: PantryDoor[];
 }
 
 /**
@@ -353,10 +358,11 @@ export function createCourse(
   stage = 1,
   twist: TwistId = twistFor(day).id,
   level: Level = "medium",
+  custom?: { plan: Stage; boss: boolean },
 ): Course {
   const rules = LEVELS[level];
   const random = mulberry32(daySeed(day) * 10 + stage);
-  const plan = STAGES[stage - 1] ?? STAGES[0]!;
+  const plan = custom?.plan ?? STAGES[stage - 1] ?? STAGES[0]!;
   const roll = (n: number) => Math.floor(random() * n);
   const shuffle = <T>(list: T[]) => {
     for (let i = list.length - 1; i > 0; i--) {
@@ -550,15 +556,20 @@ export function createCourse(
   }
 
   let boss: Boss | null = null;
-  if (stage === STAGES.length) {
+  if (custom ? custom.boss : stage === STAGES.length) {
     x += Math.round(plan.gap * rules.gap);
     const w = 800;
     const arena = add(twist === "glaze" ? "icing" : "cake", x, y, w);
     add("wafer", x + 160, y - 100, 130);
     add("wafer", x + 470, y - 100, 130);
     treat("blossom", x + 62, y - 38);
-    boss = makeBoss(arena, x + 420, rules.bossHp);
+    boss = makeBoss(arena, x + 420, rules.bossHp + Math.max(0, Math.floor((stage - 1) / 10)));
     x += w;
   }
-  return { platforms, treats, enemies, boss, signs, end: x - 65 };
+  const checkpoints = decks.filter((_, i) => i === 0 || i % 2 === 0)
+    .map((p) => ({ x: p.x + (p.x === 0 ? 250 : 70), y: p.y, lit: false }));
+  if (boss) checkpoints.push({ x: boss.left + 30, y: boss.floor, lit: false });
+  const pantryDeck = decks[0]!;
+  const pantries = [{ x: pantryDeck.x + 440, y: pantryDeck.y, found: false, visited: false }];
+  return { platforms, treats, enemies, boss, signs, checkpoints, pantries, end: x - 65 };
 }

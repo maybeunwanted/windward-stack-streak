@@ -3,6 +3,9 @@ import sky from "@/assets/orbit/candy_sky.webp.asset.json";
 import sprites from "@/assets/orbit/sprites.webp.asset.json";
 import props from "@/assets/orbit/orbit_props.webp.asset.json";
 import enemies from "@/assets/orbit/orbit_enemies.webp.asset.json";
+import lollipop from "@/assets/orbit/lollipop.webp.asset.json";
+import candle from "@/assets/orbit/candle.webp.asset.json";
+import pantry from "@/assets/orbit/pantry.webp.asset.json";
 import type { LookId } from "./orbit-progress";
 
 /** Where a drawing sits in the sprite sheet, its size in world units, and its anchor point. */
@@ -259,6 +262,9 @@ export interface OrbitArt {
   chef: HTMLImageElement | HTMLCanvasElement;
   props: HTMLImageElement;
   enemies: HTMLImageElement;
+  lollipop: HTMLImageElement;
+  candle: HTMLImageElement;
+  pantry: HTMLImageElement;
   /** Settles once every picture has loaded or failed; the game is playable either way. */
   ready: Promise<void>;
 }
@@ -279,6 +285,9 @@ export function loadOrbitArt(): OrbitArt {
     sprites: load(sprites.url),
     props: load(props.url),
     enemies: load(enemies.url),
+    lollipop: load(lollipop.url),
+    candle: load(candle.url),
+    pantry: load(pantry.url),
   };
   const loaded = Promise.allSettled(Object.values(images).map((image) => image.decode()));
   const limit = new Promise((resolve) => setTimeout(resolve, 8000));

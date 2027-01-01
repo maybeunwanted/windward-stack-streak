@@ -13,11 +13,14 @@ import {
   type EnemyKind,
   type Level,
   type Platform,
+  make,
+  type PantryDoor,
   type TwistId,
 } from "./orbit-course";
 
 /** The height of play that fits a screen when the chef stands on the first cake. */
 export const WORLD_H = 540;
+export const LOLLIPOP_SECONDS = 12;
 export const PLAYER_W = 30;
 export const PLAYER_H = 44;
 /** Seconds allowed for each stage. */
@@ -44,6 +47,7 @@ export interface Input {
   right: boolean;
   jump: boolean;
   shoot: boolean;
+  interact?: boolean;
 }
 /** A sugar spark in flight. */
 export interface Ember {
@@ -69,7 +73,12 @@ export type CueKind =
   | "hurt"
   | "disarmed"
   | "bossHit"
-  | "bossDown";
+  | "bossDown"
+  | "checkpoint"
+  | "secret"
+  | "hint"
+  | "warning"
+  | "expired";
 export interface Cue {
   kind: CueKind;
   x: number;
@@ -118,6 +127,12 @@ export interface Game extends Course {
   power: number;
   /** Carrying the Sugar Spark. */
   armed: boolean;
+  weaponTime: number;
+  /** Seconds between nearby pantry chimes. */
+  hintTime: number;
+  interactHeld: boolean;
+  /** Main course retained while the chef is in a bonus pantry. */
+  room: { main: Course; checkpoint: Game["checkpoint"]; distance: number; x: number; y: number; door: PantryDoor } | null;
   reload: number;
   invincible: number;
   checkpoint: { x: number; y: number };
@@ -161,6 +176,10 @@ export function playCourse(course: Course, mission: Mission): Game {
     time: STAGE_SECONDS,
     power: 0,
     armed: mission.twist === "sparks",
+    weaponTime: mission.twist === "sparks" ? LOLLIPOP_SECONDS : 0,
+    hintTime: 0,
+    interactHeld: false,
+    room: null,
     reload: 0,
     invincible: 0,
     checkpoint: { x: 55, y: GROUND },
@@ -200,7 +219,10 @@ export function nextStage(g: Game, built?: { course: Course; name: string }): Ga
   next.cards = g.cards;
   next.pastries += g.pastries;
   next.lives = Math.min(next.maxLives, g.lives + 1);
-  next.armed ||= g.armed;
+  if (g.armed) {
+    next.armed = true;
+    next.weaponTime = Math.max(next.weaponTime, g.weaponTime);
+  }
   next.event = built?.name ?? STAGES[g.stage]?.name ?? "";
   return next;
 }
@@ -328,9 +350,10 @@ function touch(g: Game, fromX: number) {
   g.vy = -270;
   if (g.armed) {
     g.armed = false;
+    g.weaponTime = 0;
     g.invincible = 2;
     cue(g, "disarmed", g.x + PLAYER_W / 2, g.y + 20);
-    announce(g, "Sugar Spark lost! It saved your heart");
+    announce(g, "Lollipop lost! It saved your heart");
   } else loseHeart(g, "Ouch! Keep going");
 }
 function fall(g: Game) {
@@ -475,9 +498,10 @@ function takeTreats(g: Game) {
         break;
       case "blossom":
         g.armed = true;
+        g.weaponTime = LOLLIPOP_SECONDS;
         award(g, 200);
         cue(g, "blossom", t.x, t.y);
-        announce(g, "Sugar Spark! Tap the flower or press F");
+        announce(g, "Swirl Lollipop! 12 seconds · tap Shoot or press F");
         break;
       case "card": {
         g.stageCards++;
@@ -503,6 +527,44 @@ function takeTreats(g: Game) {
   }
 }
 
+
+/** A nearby odd wafer opens a pantry once. Rewards persist, so it cannot be farmed. */
+export function usePantry(g: Game): boolean {
+  if (g.room) {
+    if (g.x < 720) return false;
+    const r = g.room;
+    Object.assign(g, r.main);
+    g.decks = g.platforms.filter(isDeck);
+    g.checkpoint = r.checkpoint;
+    g.distance = r.distance;
+    g.x = r.x;
+    g.y = r.y;
+    g.vx = g.vy = 0;
+    g.on = null;
+    g.grounded = false;
+    g.room = null;
+    g.embers = [];
+    g.airJump = true;
+    announce(g, "Back to the mission. Sweet detour!");
+    return true;
+  }
+  const door = g.pantries?.find((p) => !p.visited && g.grounded && Math.abs(g.x + PLAYER_W / 2 - p.x) < 55 && Math.abs(g.y + PLAYER_H - p.y) < 12);
+  if (!door) return false;
+  door.found = door.visited = true;
+  const main: Course = { platforms: g.platforms, treats: g.treats, enemies: g.enemies, boss: g.boss, signs: g.signs, end: g.end, checkpoints: g.checkpoints ?? [], pantries: g.pantries ?? [] };
+  g.room = { main, checkpoint: g.checkpoint, distance: g.distance, x: g.x, y: g.y, door };
+  g.platforms = [make("cake", 0, GROUND, 880), make("wafer", 260, GROUND - 90, 180), make("wafer", 520, GROUND - 160, 160)];
+  g.decks = g.platforms.filter(isDeck);
+  g.treats = Array.from({ length: 8 }, (_, i) => ({ kind: "star" as const, x: 170 + i * 65, y: GROUND - 38, taken: false }));
+  g.treats.push({ kind: "blossom", x: 610, y: GROUND - 198, taken: false });
+  g.enemies = []; g.boss = null; g.signs = []; g.checkpoints = []; g.pantries = []; g.end = 815;
+  g.x = 60; g.y = GROUND - PLAYER_H; g.vx = g.vy = 0; g.on = null; g.grounded = true; g.airJump = true; g.embers = [];
+  g.checkpoint = { x: 60, y: GROUND };
+  cue(g, "secret", door.x, door.y - 30);
+  announce(g, "Secret pantry! Gather sweets, then use the exit on the right");
+  return true;
+}
+
 /** Fixed 1/120 second step; no drawing or browser globals. */
 export function stepGame(g: Game, input: Input, dt: number) {
   if (g.status !== "play") return;
@@ -516,6 +578,19 @@ export function stepGame(g: Game, input: Input, dt: number) {
   g.invincible = Math.max(0, g.invincible - dt);
   g.eventTime = Math.max(0, g.eventTime - dt);
   g.reload = Math.max(0, g.reload - dt);
+
+  const beforeWeapon = g.weaponTime;
+  g.weaponTime = Math.max(0, g.weaponTime - dt);
+  if (beforeWeapon > 3 && g.weaponTime <= 3) cue(g, "warning", g.x, g.y);
+  if (beforeWeapon > 0 && g.weaponTime === 0) {
+    g.armed = false;
+    cue(g, "expired", g.x, g.y);
+    announce(g, "Lollipop melted! Find another swirl");
+  }
+  g.hintTime = Math.max(0, g.hintTime - dt);
+  const interact = Boolean(input.interact) && !g.interactHeld;
+  g.interactHeld = Boolean(input.interact);
+  if (interact && usePantry(g)) return;
 
   movePlatforms(g, dt);
   if (g.on) {
@@ -585,9 +660,23 @@ export function stepGame(g: Game, input: Input, dt: number) {
     g.combo = 0;
     if (p.kind === "crumbly" && p.touched === 0) p.touched = 0.001;
     // Far enough from the edge that a held button doesn't cost the next heart as well.
-    if (isDeck(p) && g.x >= p.x + 25) g.checkpoint = { x: Math.min(g.x, p.x + p.w - 150), y: p.y };
+    // Only visible candles save a new respawn point.
   }
 
+  if (!g.room) {
+    for (const p of g.checkpoints ?? []) {
+      if (p.lit || !g.grounded || Math.abs(g.x + PLAYER_W / 2 - p.x) > 36 || Math.abs(g.y + PLAYER_H - p.y) > 8) continue;
+      p.lit = true;
+      if (p.x >= g.checkpoint.x) g.checkpoint = { x: p.x, y: p.y };
+      cue(g, "checkpoint", p.x, p.y - 40);
+      announce(g, "Checkpoint lit! Your batch is safe here");
+    }
+    for (const p of g.pantries ?? []) {
+      if (p.visited || Math.hypot(g.x + PLAYER_W / 2 - p.x, g.y + PLAYER_H - p.y) > 150) continue;
+      p.found = true;
+      if (g.hintTime === 0) { cue(g, "hint", p.x, p.y - 20); g.hintTime = 5; }
+    }
+  }
   takeTreats(g);
   moveSparks(g, dt);
   for (const e of g.enemies) {
@@ -618,6 +707,7 @@ export function stepGame(g: Game, input: Input, dt: number) {
   });
 
   if (g.status === "play" && g.y + PLAYER_H > deckAt(g, g.x).y + ABYSS + PLAYER_H) fall(g);
+  if (g.room) return;
   g.distance = Math.max(g.distance, g.x);
   if (g.status === "play" && g.x >= g.end - 45 && g.grounded) {
     if (g.boss?.alive) {
