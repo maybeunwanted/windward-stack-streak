@@ -30,7 +30,8 @@ export async function completeStoryStage(level: Level, completed: number): Promi
   if (error || !data) throw new Error("Your story save could not be found. Reopen the map.");
   const next = advanceStory(completed, data[level]);
   if (completed > data[level]) throw new Error("Finish the unlocked stages first.");
-  const { error: updateError } = await supabaseAdmin.from("orbit_story_saves").update({ [level]: next }).eq("token_hash", key).eq(level, data[level]);
+  const progress: Partial<StorySave> = { [level]: next };
+  const { error: updateError } = await supabaseAdmin.from("orbit_story_saves").update(progress).eq("token_hash", key).eq(level, data[level]);
   if (updateError) throw new Error("Your progress could not be saved. Try again.");
   return { ...data, [level]: next };
 }
