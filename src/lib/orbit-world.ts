@@ -5,6 +5,7 @@ import {
   isDeck,
   LEVELS,
   make,
+  placeCandles,
   makeBoss,
   makeDrone,
   makeSaucer,
@@ -180,6 +181,11 @@ export function buildStage(stage: StageDoc, level: Level): Course {
     if (!between && !canReach(from, to, 1) && canReach(from, to, 2))
       course.signs.push({ x: from.x + from.w - 72, y: from.y });
   }
+  course.checkpoints = placeCandles(
+    decks.filter((p) => p.x !== course.boss?.left),
+    platforms,
+    course.boss,
+  );
   return course;
 }
 

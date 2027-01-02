@@ -15,7 +15,8 @@ export function createRecorder(day: string) {
     track(g: Game) {
       const path = (stages[g.stage - 1] ??= []);
       while (path.length / 2 <= (STAGE_SECONDS - g.time) * RATE)
-        path.push(Math.round(g.x), Math.round(g.y));
+        // While the chef is in a pantry, the ghost waits at its door.
+        path.push(Math.round(g.room?.x ?? g.x), Math.round(g.room?.y ?? g.y));
     },
     finish: (score: number): Ghost => ({ day, score, stages }),
   };

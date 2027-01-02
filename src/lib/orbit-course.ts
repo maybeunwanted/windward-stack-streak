@@ -164,7 +164,7 @@ const wave = (drones: number, toast: number, saucers: number) => ({ drones, toas
 export const STAGES: Stage[] = [
   {
     name: "Strawberry strip",
-    brief: "Drones patrol the cakes. Land on them, or throw sugar sparks!",
+    brief: "Drones patrol the cakes. Land on them, or throw sparks from a lollipop!",
     decks: 9,
     gap: 65,
     floats: 1,
@@ -236,7 +236,7 @@ export const TWISTS: { id: TwistId; name: string; brief: string }[] = [
   { id: "bouncy", name: "Extra-bouncy jelly", brief: "Berry jelly throws you far higher." },
   { id: "floaty", name: "Low gravity", brief: "Every jump floats higher and longer." },
   { id: "pastries", name: "Double pastries", brief: "Star pastries are worth 200 points." },
-  { id: "sparks", name: "Spark party", brief: "You start every stage with sugar sparks." },
+  { id: "sparks", name: "Spark party", brief: "You start every stage with a Swirl Lollipop." },
   { id: "glaze", name: "Glazed over", brief: "Every cake is covered in slippery icing." },
 ];
 export function twistFor(day: string) {
@@ -333,8 +333,19 @@ export const makeBoss = (deck: Platform, x: number, hp: number): Boss => ({
 
 export const isDeck = (p: Platform) => p.kind === "cake" || p.kind === "icing";
 
-export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface PantryDoor { x: number; y: number; found: boolean; visited: boolean }
+/** A frosting candle. Once it burns, the chef comes back to it after a fall. */
+export interface Checkpoint {
+  x: number;
+  y: number;
+  lit: boolean;
+}
+/** An odd-looking door in a cake, leading to a bonus room. It opens once. */
+export interface PantryDoor {
+  x: number;
+  y: number;
+  found: boolean;
+  visited: boolean;
+}
 
 export interface Course {
   platforms: Platform[];
@@ -346,6 +357,19 @@ export interface Course {
   end: number;
   checkpoints?: Checkpoint[];
   pantries?: PantryDoor[];
+}
+
+/** A candle on every other cake, and one right before the Toastmaster. */
+export function placeCandles(decks: Platform[], platforms: Platform[], boss: Boss | null) {
+  const candles: Checkpoint[] = decks
+    .filter((_, i) => i % 2 === 0)
+    .map((p) => {
+      // Jelly stands near the left edge, and would hide the candle.
+      const jelly = platforms.some((j) => j.kind === "jelly" && j.x >= p.x && j.x < p.x + 90);
+      return { x: p.x + (p.x === 0 ? 250 : jelly ? 168 : 70), y: p.y, lit: false };
+    });
+  if (boss) candles.push({ x: boss.left + 30, y: boss.floor, lit: false });
+  return candles;
 }
 
 /**
@@ -566,10 +590,10 @@ export function createCourse(
     boss = makeBoss(arena, x + 420, rules.bossHp + Math.max(0, Math.floor((stage - 1) / 10)));
     x += w;
   }
-  const checkpoints = decks.filter((_, i) => i === 0 || i % 2 === 0)
-    .map((p) => ({ x: p.x + (p.x === 0 ? 250 : 70), y: p.y, lit: false }));
-  if (boss) checkpoints.push({ x: boss.left + 30, y: boss.floor, lit: false });
-  const pantryDeck = decks[0]!;
-  const pantries = [{ x: pantryDeck.x + 440, y: pantryDeck.y, found: false, visited: false }];
+  const checkpoints = placeCandles(decks, platforms, boss);
+  // One pantry a stage, on a cake the seed picks: never the first, the last or one with a sign.
+  const quiet = decks.filter((_, i) => i > 0 && i < last && !needsDouble(i + 1));
+  const host = quiet[roll(quiet.length)] ?? decks[0]!;
+  const pantries = [{ x: host.x + host.w - 90, y: host.y, found: false, visited: false }];
   return { platforms, treats, enemies, boss, signs, checkpoints, pantries, end: x - 65 };
 }

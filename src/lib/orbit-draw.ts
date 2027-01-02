@@ -1,5 +1,13 @@
 import { FRAMES, isLoaded, type OrbitArt, type SpriteName } from "./orbit-art";
-import { GROUND, isDeck, type Boss, type Enemy, type Platform, type Checkpoint, type PantryDoor } from "./orbit-course";
+import {
+  GROUND,
+  isDeck,
+  type Boss,
+  type Enemy,
+  type Platform,
+  type Checkpoint,
+  type PantryDoor,
+} from "./orbit-course";
 import { createEffects, type Effects, type Particle } from "./orbit-effects";
 import {
   BOSS_ROUND,
@@ -543,30 +551,63 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     });
   }
 
-
   function checkpoint(p: Checkpoint, view: OrbitView) {
     if (p.lit) light(goldGlow, p.x, p.y - 60, 70, 0.5);
     if (isLoaded(art.candle)) c.drawImage(art.candle, p.x - 23, p.y - 80, 46, 80);
     if (p.lit) {
       const sway = view.still ? 0 : Math.sin(view.clock * 10) * 2;
-      c.fillStyle = GOLD; c.strokeStyle = PLUM; c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(p.x, p.y - 102); c.bezierCurveTo(p.x + 11 + sway, p.y - 86, p.x + 8, p.y - 79, p.x, p.y - 79); c.bezierCurveTo(p.x - 8, p.y - 79, p.x - 10, p.y - 90, p.x, p.y - 102); c.fill(); c.stroke();
+      c.fillStyle = GOLD;
+      c.strokeStyle = PLUM;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(p.x, p.y - 102);
+      c.bezierCurveTo(p.x + 11 + sway, p.y - 86, p.x + 8, p.y - 79, p.x, p.y - 79);
+      c.bezierCurveTo(p.x - 8, p.y - 79, p.x - 10, p.y - 90, p.x, p.y - 102);
+      c.fill();
+      c.stroke();
     }
   }
   function pantryDoor(p: PantryDoor, view: OrbitView, exit = false) {
     c.save();
     c.translate(p.x, p.y);
     c.fillStyle = p.visited ? "#63404e" : "#e8c48b";
-    c.strokeStyle = PLUM; c.lineWidth = 3;
-    c.beginPath(); c.roundRect(-21, -56, 42, 55, [20,20,3,3]); c.fill(); c.stroke();
-    c.strokeStyle = p.visited ? "#94667c" : "#b47449"; c.lineWidth = 2;
-    for (let i=0;i<4;i++) { c.beginPath(); c.moveTo(-16+i*10,-43); c.lineTo(-16+i*10,-6); c.stroke(); }
-    if (!p.visited) {
-      c.strokeStyle = MINT; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(-9,-49); c.lineTo(3,-36); c.lineTo(-3,-24); c.lineTo(10,-10); c.stroke();
-      for (let i=0;i<4;i++) { const angle = (view.still ? i : view.clock + i)*1.7; c.fillStyle = i%2 ? GOLD : MINT; c.beginPath(); c.arc(Math.cos(angle)*27,-30+Math.sin(angle)*28,2,0,TAU); c.fill(); }
+    c.strokeStyle = PLUM;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.roundRect(-21, -56, 42, 55, [20, 20, 3, 3]);
+    c.fill();
+    c.stroke();
+    c.strokeStyle = p.visited ? "#94667c" : "#b47449";
+    c.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      c.beginPath();
+      c.moveTo(-16 + i * 10, -43);
+      c.lineTo(-16 + i * 10, -6);
+      c.stroke();
     }
-    if (exit || p.found) { c.fillStyle = "#fff4dc"; c.font = "700 10px Unbounded, sans-serif"; c.textAlign = "center"; c.fillText(exit ? "Exit" : p.visited ? "Empty pantry" : "Odd wafer…",0,-65); }
+    if (!p.visited) {
+      c.strokeStyle = MINT;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-9, -49);
+      c.lineTo(3, -36);
+      c.lineTo(-3, -24);
+      c.lineTo(10, -10);
+      c.stroke();
+      for (let i = 0; i < 4; i++) {
+        const angle = (view.still ? i : view.clock + i) * 1.7;
+        c.fillStyle = i % 2 ? GOLD : MINT;
+        c.beginPath();
+        c.arc(Math.cos(angle) * 27, -30 + Math.sin(angle) * 28, 2, 0, TAU);
+        c.fill();
+      }
+    }
+    if (exit || p.found) {
+      c.fillStyle = "#fff4dc";
+      c.font = "700 10px Unbounded, sans-serif";
+      c.textAlign = "center";
+      c.fillText(exit ? "Exit" : p.visited ? "Empty pantry" : "Odd wafer…", 0, -65);
+    }
     c.restore();
   }
 
@@ -847,7 +888,15 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
     c.imageSmoothingQuality = "high";
     c.clearRect(0, 0, width, height);
     if (g.room && isLoaded(art.pantry)) c.drawImage(art.pantry, 0, 0, width, height);
-    else backdrop(view, g.stages > 5 ? Math.floor((g.stage - 1) / 20) + 1 : g.stage, Math.max(0, Math.min(camera, cameraEnd)), cameraEnd, scale, altitude);
+    else
+      backdrop(
+        view,
+        g.stages > 5 ? Math.floor((g.stage - 1) / 20) + 1 : g.stage,
+        Math.max(0, Math.min(camera, cameraEnd)),
+        cameraEnd,
+        scale,
+        altitude,
+      );
 
     c.save();
     c.translate(pan.x + shake, pan.y);
@@ -882,7 +931,8 @@ export function createOrbitPainter(c: Context, art: OrbitArt) {
       c.rotate(Math.sin(view.clock * 1.8 + t.x) * 0.14);
       // A card turns to show it is something special.
       if (t.kind === "card" && !still) c.scale(0.72 + Math.cos(view.clock * 2.6) * 0.28, 1);
-      if (t.kind === "blossom" && isLoaded(art.lollipop)) c.drawImage(art.lollipop, -16, -27, 32, 54);
+      if (t.kind === "blossom" && isLoaded(art.lollipop))
+        c.drawImage(art.lollipop, -16, -27, 32, 54);
       else sprite(TREATS[t.kind], 0, 0);
       c.restore();
     }
